@@ -2,7 +2,6 @@ use crate::display::Display;
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
-use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::time::Duration;
@@ -35,7 +34,7 @@ async fn watch_trades(display: &RefCell<Display>) -> Result<()> {
 #[derive(Deserialize)]
 struct Trade {
     #[serde(rename = "p")]
-    price: Decimal,
+    price: String,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +70,7 @@ async fn trade_session(display: &RefCell<Display>) -> Result<()> {
                             let batch: TradeBatch = serde_json::from_value(event)?;
                             if let Some(trade) = batch.data.last() {
                                 let mut line = display.borrow_mut();
-                                line.price = trade.price.to_string();
+                                line.price.clone_from(&trade.price);
                                 line.draw()?;
                             }
                         }
@@ -99,16 +98,20 @@ struct Book {
     a: Vec<[String; 2]>,
 }
 
-fn total_quantity(levels: &[[String; 2]]) -> Result<Decimal> {
-    levels.iter().try_fold(Decimal::ZERO, |sum, [_, size]| {
-        Ok(sum + size.parse::<Decimal>().context("Invalid book quantity")?)
+fn total_quantity(levels: &[[String; 2]]) -> Result<f64> {
+    levels.iter().try_fold(0.0, |sum, [_, size]| {
+        Ok(sum + size.parse::<f64>().context("Invalid book quantity")?)
     })
 }
 
 async fn fetch_book(client: &Client) -> Result<Book> {
     let response: BookResponse = client
         .get(BOOK_URL)
-        .query(&[("category", "spot"), ("symbol", "BTCUSDT"), ("limit", "50")])
+        .query(&[
+            ("category", "linear"),
+            ("symbol", "BTCUSDT"),
+            ("limit", "50"),
+        ])
         .send()
         .await?
         .error_for_status()?
@@ -120,11 +123,12 @@ async fn fetch_book(client: &Client) -> Result<Book> {
     Ok(serde_json::from_value(response.result)?)
 }
 
-async fn fetch_imbalance(client: &Client) -> Result<Option<Decimal>> {
+async fn fetch_imbalance(client: &Client) -> Result<Option<f64>> {
     let book = fetch_book(client).await?;
     let bids = total_quantity(&book.b)?;
     let asks = total_quantity(&book.a)?;
-    Ok((bids - asks).checked_div(bids + asks))
+    let total = bids + asks;
+    Ok((total > 0.0).then(|| (bids - asks) / total))
 }
 
 async fn report_order_book(client: &Client, display: &RefCell<Display>) -> Result<()> {
