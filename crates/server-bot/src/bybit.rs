@@ -42,6 +42,18 @@ struct TradeBatch {
     data: Vec<Trade>,
 }
 
+fn latest_trade_price(text: &str) -> Result<Option<String>> {
+    let event: serde_json::Value = serde_json::from_str(text)?;
+    if event["success"].as_bool() == Some(false) {
+        bail!("Bybit rejected request: {}", event["ret_msg"]);
+    }
+    if event["topic"].as_str() != Some(TRADE_TOPIC) {
+        return Ok(None);
+    }
+    let mut batch: TradeBatch = serde_json::from_value(event)?;
+    Ok(batch.data.pop().map(|trade| trade.price))
+}
+
 async fn trade_session(display: &RefCell<Display>) -> Result<()> {
     let (mut socket, _) = connect_async(SPOT_WS).await?;
     let subscription = serde_json::json!({
@@ -62,17 +74,10 @@ async fn trade_session(display: &RefCell<Display>) -> Result<()> {
                 let message = incoming.context("Websocket stream ended")??;
                 match message {
                     Message::Text(text) => {
-                        let event: serde_json::Value = serde_json::from_str(&text)?;
-                        if event["success"].as_bool() == Some(false) {
-                            bail!("Bybit rejected request: {}", event["ret_msg"]);
-                        }
-                        if event["topic"].as_str() == Some(TRADE_TOPIC) {
-                            let batch: TradeBatch = serde_json::from_value(event)?;
-                            if let Some(trade) = batch.data.last() {
-                                let mut line = display.borrow_mut();
-                                line.price.clone_from(&trade.price);
-                                line.draw()?;
-                            }
+                        if let Some(price) = latest_trade_price(&text)? {
+                            let mut line = display.borrow_mut();
+                            line.price = price;
+                            line.draw()?;
                         }
                     }
                     Message::Ping(payload) => socket.send(Message::Pong(payload)).await?,
@@ -144,5 +149,42 @@ async fn report_order_book(client: &Client, display: &RefCell<Display>) -> Resul
         let mut line = display.borrow_mut();
         line.imbalance = imbalance;
         line.draw()?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_the_last_trade_price() -> Result<()> {
+        let batch = r#"{"topic":"publicTrade.BTCUSDT","data":[{"p":"10"},{"p":"11"}]}"#;
+        assert_eq!(latest_trade_price(batch)?.as_deref(), Some("11"));
+        Ok(())
+    }
+
+    #[test]
+    fn ignores_messages_without_a_price_update() -> Result<()> {
+        for text in [
+            r#"{"success":true}"#,
+            r#"{"topic":"other","data":{}}"#,
+            r#"{"topic":"publicTrade.BTCUSDT","data":[]}"#,
+        ] {
+            assert_eq!(latest_trade_price(text)?, None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reports_rejections_and_invalid_trade_messages() {
+        let rejection = r#"{"success":false,"ret_msg":"invalid topic"}"#;
+        assert!(
+            latest_trade_price(rejection)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid topic")
+        );
+        assert!(latest_trade_price("{").is_err());
+        assert!(latest_trade_price(r#"{"topic":"publicTrade.BTCUSDT","data":[{}]}"#).is_err());
     }
 }
