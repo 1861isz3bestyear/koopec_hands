@@ -164,10 +164,10 @@ async fn fetch_imbalance(client: &Client) -> Result<Option<f64>> {
 }
 
 async fn report_order_book(client: &Client, display: &RefCell<Display>) -> Result<()> {
-    let mut minute = time::interval(Duration::from_secs(1));
-    minute.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut second = time::interval(Duration::from_secs(1));
+    second.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
-        minute.tick().await;
+        second.tick().await;
         let imbalance_text = match fetch_book(client).await {
             Ok(book) => match imbalance(&book) {
                 Ok(Some(rate)) => format!("{rate:.2}%"),
@@ -312,8 +312,6 @@ mod tests {
         Ok(())
     }
 
-    // The production URL is fixed. Resolve its hostname to a one-request HTTPS
-    // server and trust only that server's ephemeral certificate.
     struct BookFixture {
         server: std::process::Child,
         client: Client,
