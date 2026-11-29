@@ -1,30 +1,98 @@
-use super::{TypeParseError, Unit, parse::parse_decimal};
-use rust_decimal::Decimal;
+use super::{ArithmeticError, TypeParseError, Unit, parse::parse_decimal};
+use rust_decimal::{
+    Decimal,
+    prelude::{FromPrimitive, ToPrimitive},
+};
 use std::cmp::Ordering;
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QuantityPrecise {
+    HighPrecise(Decimal),
+    LowPrecise(f64),
+}
+
+impl QuantityPrecise {
+    fn as_f64(self) -> f64 {
+        match self {
+            Self::HighPrecise(d) => d.to_f64().unwrap_or(f64::NAN),
+            Self::LowPrecise(f) => f,
+        }
+    }
+
+    fn cmp_precise(self, other: Self) -> Option<Ordering> {
+        match (self, other) {
+            (Self::HighPrecise(a), Self::HighPrecise(b)) => Some(a.cmp(&b)),
+            (a, b) => a.as_f64().partial_cmp(&b.as_f64()),
+        }
+    }
+
+    pub(super) fn as_decimal(self) -> Result<Decimal, ArithmeticError> {
+        match self {
+            Self::HighPrecise(amount) => Ok(amount),
+            Self::LowPrecise(value) if value.is_finite() && value > 0.0 => {
+                let amount = Decimal::from_f64(value).ok_or(ArithmeticError::Overflow)?;
+                if amount.is_zero() {
+                    return Err(ArithmeticError::InvalidQuantity);
+                }
+                Ok(amount)
+            }
+            Self::LowPrecise(_) => Err(ArithmeticError::InvalidQuantity),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct Quantity {
-    value: Decimal,
+    value: QuantityPrecise,
     unit: Unit,
 }
+
 impl Quantity {
     pub fn parse(text: &str, unit: Unit) -> Result<Self, TypeParseError> {
         Ok(Self {
-            value: parse_decimal(text, false)?,
+            value: QuantityPrecise::HighPrecise(parse_decimal(text, false)?),
             unit,
         })
     }
+
+    pub fn new_low_precise(value: f64, unit: Unit) -> Self {
+        Self {
+            value: QuantityPrecise::LowPrecise(value),
+            unit,
+        }
+    }
+
     #[must_use]
-    pub const fn value(self) -> Decimal {
+    pub const fn value(self) -> QuantityPrecise {
         self.value
     }
+
     #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
+
+    #[must_use]
+    pub fn to_f64(self) -> Option<f64> {
+        match self.value {
+            QuantityPrecise::HighPrecise(d) => d.to_f64(),
+            QuantityPrecise::LowPrecise(f) => Some(f),
+        }
+    }
 }
+
+impl PartialEq for Quantity {
+    fn eq(&self, other: &Self) -> bool {
+        self.unit == other.unit && self.value.cmp_precise(other.value) == Some(Ordering::Equal)
+    }
+}
+
 impl PartialOrd for Quantity {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        (self.unit == other.unit).then(|| self.value.cmp(&other.value))
+        if self.unit != other.unit {
+            return None;
+        }
+        self.value.cmp_precise(other.value)
     }
 }
 

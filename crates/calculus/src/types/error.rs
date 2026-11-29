@@ -17,6 +17,7 @@ pub enum ArithmeticError {
     UnitMismatch,
     Overflow,
     InsufficientAmount,
+    InvalidQuantity,
 }
 impl fmt::Display for ArithmeticError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

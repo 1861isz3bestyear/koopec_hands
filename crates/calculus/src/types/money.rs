@@ -47,6 +47,7 @@ impl Add for Money {
         })
     }
 }
+
 impl Sub for Money {
     type Output = Result<Self, ArithmeticError>;
     fn sub(self, rhs: Self) -> Self::Output {
@@ -65,6 +66,7 @@ impl Sub for Money {
         })
     }
 }
+
 impl Mul<Price> for Quantity {
     type Output = Result<Money, ArithmeticError>;
     fn mul(self, price: Price) -> Self::Output {
@@ -74,6 +76,7 @@ impl Mul<Price> for Quantity {
         Ok(Money {
             amount: self
                 .value()
+                .as_decimal()?
                 .checked_mul(price.value())
                 .ok_or(ArithmeticError::Overflow)?,
             currency: price.instrument().currency(),
