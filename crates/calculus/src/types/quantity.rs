@@ -102,23 +102,77 @@ mod tests {
     use crate::types::{Asset, Currency};
 
     #[test]
-    fn parses_positive_quantities_in_the_given_unit() {
+    fn test_parse_positive_asset_quantity() {
         let unit = Unit::Asset(Asset::BTC);
         let quantity = Quantity::parse("2.5", unit).unwrap();
-
-        assert_eq!(quantity.value(), Decimal::new(25, 1));
+        assert_eq!(
+            quantity.value(),
+            QuantityPrecise::HighPrecise(Decimal::new(25, 1))
+        );
         assert_eq!(quantity.unit(), unit);
+    }
+
+    #[test]
+    fn test_parse_zero_at_excluded_lower_bound() {
+        let unit = Unit::Asset(Asset::BTC);
         assert_eq!(Quantity::parse("0", unit), Err(TypeParseError::NonPositive));
     }
 
     #[test]
-    fn compares_quantities_only_within_the_same_unit() {
+    fn test_partial_cmp_same_asset_unit() {
         let unit = Unit::Asset(Asset::BTC);
         let one = Quantity::parse("1", unit).unwrap();
         let two = Quantity::parse("2", unit).unwrap();
-        let cash = Quantity::parse("2", Unit::Currency(Currency::USDT)).unwrap();
-
         assert!(one < two);
+    }
+
+    #[test]
+    fn test_partial_cmp_asset_and_currency_units() {
+        let unit = Unit::Asset(Asset::BTC);
+        let two = Quantity::parse("2", unit).unwrap();
+        let cash = Quantity::parse("2", Unit::Currency(Currency::USDT)).unwrap();
         assert_eq!(two.partial_cmp(&cash), None);
+    }
+
+    #[test]
+    fn test_eq_mixed_precision_halves() {
+        let unit = Unit::Asset(Asset::BTC);
+        let decimal = Quantity::parse("0.5", unit).unwrap();
+        let float = Quantity::new_low_precise(0.5, unit);
+        assert_eq!(float, decimal);
+        assert_eq!(decimal, float);
+    }
+
+    #[test]
+    fn test_to_f64_exact_decimal_half() {
+        let unit = Unit::Asset(Asset::BTC);
+        let decimal = Quantity::parse("0.5", unit).unwrap();
+        assert_eq!(decimal.to_f64(), Some(0.5));
+    }
+
+    #[test]
+    fn test_to_f64_binary_half() {
+        let unit = Unit::Asset(Asset::BTC);
+        let float = Quantity::new_low_precise(0.5, unit);
+        assert_eq!(float.to_f64(), Some(0.5));
+    }
+
+    #[test]
+    fn test_partial_cmp_nan_and_finite_decimal() {
+        let unit = Unit::Asset(Asset::BTC);
+        let decimal = Quantity::parse("0.5", unit).unwrap();
+        let nan = Quantity::new_low_precise(f64::NAN, unit);
+        assert_eq!(nan.partial_cmp(&decimal), None);
+    }
+
+    #[test]
+    fn test_partial_cmp_two_to_53_and_next_decimal_integer() {
+        let unit = Unit::Asset(Asset::BTC);
+        let exact = Quantity::parse("9007199254740992", unit).unwrap();
+        let next = Quantity::parse("9007199254740993", unit).unwrap();
+        let float = Quantity::new_low_precise(9007199254740992.0, unit);
+        assert_eq!(exact, float);
+        assert!(exact < next);
+        assert!(float < next);
     }
 }

@@ -34,13 +34,23 @@ mod tests {
     use crate::types::{Asset, Currency};
 
     #[test]
-    fn parses_positive_prices_for_the_given_instrument() {
+    fn test_parse_positive_instrument_price() {
         let ticker = Ticker::new(Asset::BTC, Currency::USDT);
         let price = Price::parse("2.5", ticker).unwrap();
-
         assert_eq!(price.value(), Decimal::new(25, 1));
         assert_eq!(price.instrument(), ticker);
+    }
+
+    #[test]
+    fn test_partial_cmp_unequal_positive_prices() {
+        let ticker = Ticker::new(Asset::BTC, Currency::USDT);
+        let price = Price::parse("2.5", ticker).unwrap();
         assert!(price > Price::parse("2", ticker).unwrap());
+    }
+
+    #[test]
+    fn test_parse_zero_at_excluded_lower_bound() {
+        let ticker = Ticker::new(Asset::BTC, Currency::USDT);
         assert_eq!(Price::parse("0", ticker), Err(TypeParseError::NonPositive));
     }
 }

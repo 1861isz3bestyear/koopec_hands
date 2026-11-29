@@ -31,8 +31,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn displays_parse_and_arithmetic_errors() {
+    fn test_fmt_negative_parse_error() {
         assert_eq!(TypeParseError::Negative.to_string(), "Negative");
+    }
+
+    #[test]
+    fn test_fmt_overflow_arithmetic_error() {
         assert_eq!(ArithmeticError::Overflow.to_string(), "Overflow");
     }
 }

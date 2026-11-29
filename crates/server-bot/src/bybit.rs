@@ -157,14 +157,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selects_the_last_trade_price() -> Result<()> {
+    fn test_latest_trade_price_multiple_trades() -> Result<()> {
         let batch = r#"{"topic":"publicTrade.BTCUSDT","data":[{"p":"10"},{"p":"11"}]}"#;
         assert_eq!(latest_trade_price(batch)?.as_deref(), Some("11"));
         Ok(())
     }
 
     #[test]
-    fn ignores_messages_without_a_price_update() -> Result<()> {
+    fn test_latest_trade_price_messages_without_trade_data() -> Result<()> {
         for text in [
             r#"{"success":true}"#,
             r#"{"topic":"other","data":{}}"#,
@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_rejections_and_invalid_trade_messages() {
+    fn test_latest_trade_price_subscription_rejection() {
         let rejection = r#"{"success":false,"ret_msg":"invalid topic"}"#;
         assert!(
             latest_trade_price(rejection)
@@ -184,7 +184,271 @@ mod tests {
                 .to_string()
                 .contains("invalid topic")
         );
+    }
+
+    #[test]
+    fn test_latest_trade_price_malformed_json() {
         assert!(latest_trade_price("{").is_err());
+    }
+
+    #[test]
+    fn test_latest_trade_price_missing_trade_price() {
         assert!(latest_trade_price(r#"{"topic":"publicTrade.BTCUSDT","data":[{}]}"#).is_err());
+    }
+
+    #[test]
+    fn test_total_quantity_empty_book() {
+        assert_eq!(total_quantity(&[]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_total_quantity_fractional_sizes() {
+        let levels = [["90".into(), "0.25".into()], ["91".into(), "1.5".into()]];
+        assert_eq!(total_quantity(&levels).unwrap(), 1.75);
+    }
+
+    #[test]
+    fn test_total_quantity_malformed_size_after_valid_level() {
+        let levels = [["90".into(), "0.25".into()], ["92".into(), "bad".into()]];
+        assert!(total_quantity(&levels).is_err());
+    }
+
+    #[test]
+    fn test_total_quantity_negative_size() {
+        assert!(total_quantity(&[["90".into(), "-1".into()]]).is_err());
+    }
+
+    #[test]
+    fn test_total_quantity_nan_size() {
+        assert!(total_quantity(&[["90".into(), "NaN".into()]]).is_err());
+    }
+
+    #[test]
+    fn test_total_quantity_infinite_size() {
+        assert!(total_quantity(&[["90".into(), "inf".into()]]).is_err());
+    }
+
+    #[test]
+    fn test_latest_trade_price_rejected_subscription_with_trade_data() {
+        let message = r#"{"success":false,"ret_msg":"subscription expired","topic":"publicTrade.BTCUSDT","data":[{"p":"10"}]}"#;
+        assert!(
+            latest_trade_price(message)
+                .unwrap_err()
+                .to_string()
+                .contains("subscription expired")
+        );
+    }
+
+    #[test]
+    fn test_latest_trade_price_malformed_trade_before_valid_trade() {
+        let message = r#"{"topic":"publicTrade.BTCUSDT","data":[{},{"p":"11"}]}"#;
+        assert!(latest_trade_price(message).is_err());
+    }
+
+    #[test]
+    fn test_total_quantity_finite_sizes_with_overflowing_sum() {
+        let levels = [["90".into(), "1e308".into()], ["89".into(), "1e308".into()]];
+        assert!(total_quantity(&levels).is_err());
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_transport_loss_after_valid_snapshot() -> Result<()> {
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let client = Client::builder()
+            .proxy(reqwest::Proxy::all(format!(
+                "http://{}",
+                proxy.local_addr()?
+            ))?)
+            .retry(reqwest::retry::never())
+            .build()?;
+        let display = RefCell::new(Display {
+            price: "100".into(),
+            imbalance: "0.5000".into(),
+        });
+        let observed = async {
+            let (connection, _) = proxy.accept().await?;
+            drop(connection);
+            while display.borrow().imbalance != "offline" {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(display.borrow().price, "100");
+            Ok::<(), anyhow::Error>(())
+        };
+        time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                result = report_order_book(&client, &display) => panic!("poller stopped: {result:?}"),
+                result = observed => result,
+            }
+        }).await??;
+        Ok(())
+    }
+
+    // The production URL is fixed. Resolve its hostname to a one-request HTTPS
+    // server and trust only that server's ephemeral certificate.
+    struct BookFixture {
+        server: std::process::Child,
+        client: Client,
+    }
+
+    impl Drop for BookFixture {
+        fn drop(&mut self) {
+            let _ = self.server.kill();
+            let _ = self.server.wait();
+        }
+    }
+
+    impl BookFixture {
+        fn start(status: u16, body: &str) -> Result<Self> {
+            use std::io::{BufRead, BufReader};
+            use std::process::{Command, Stdio};
+
+            let script = r#"
+import http.server, json, pathlib, ssl, subprocess, sys, tempfile
+from urllib.parse import parse_qs, urlsplit
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path)
+        query = {"category": ["linear"], "symbol": ["BTCUSDT"], "limit": ["50"]}
+        if url.path != "/v5/market/orderbook" or parse_qs(url.query) != query:
+            self.send_error(400, "unexpected order book request")
+            return
+        self.send_response(int(sys.argv[1]))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(sys.argv[2].encode())))
+        self.end_headers()
+        self.wfile.write(sys.argv[2].encode())
+
+    def log_message(self, *args):
+        pass
+
+with tempfile.TemporaryDirectory() as dirname:
+    key, cert = (pathlib.Path(dirname) / name for name in ("key.pem", "cert.pem"))
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec",
+                    "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
+                    "-subj", "/CN=api.bybit.com", "-addext", "subjectAltName=DNS:api.bybit.com",
+                    "-addext", "basicConstraints=CA:FALSE", "-keyout", key, "-out", cert],
+                   check=True, stderr=subprocess.DEVNULL)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    pem = cert.read_text()
+
+with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    print(json.dumps([server.server_port, pem]), flush=True)
+    server.timeout = 5
+    server.handle_request()
+"#;
+            let mut server = Command::new("python3")
+                .args(["-c", script, &status.to_string(), body])
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut ready = String::new();
+            BufReader::new(server.stdout.take().context("fixture stdout")?)
+                .read_line(&mut ready)?;
+            if ready.is_empty() {
+                bail!("HTTPS fixture failed to start: {}", server.wait()?);
+            }
+            let (port, pem): (u16, String) = serde_json::from_str(&ready)?;
+            let client = Client::builder()
+                .no_proxy()
+                .resolve("api.bybit.com", ([127, 0, 0, 1], port).into())
+                .tls_certs_only([reqwest::Certificate::from_pem(pem.as_bytes())?])
+                .timeout(Duration::from_secs(5))
+                .build()?;
+            Ok(Self { server, client })
+        }
+
+        fn book(bids: &[(&str, &str)], asks: &[(&str, &str)]) -> Result<Self> {
+            let response = serde_json::json!({
+                "retCode": 0, "retMsg": "OK", "result": {"b": bids, "a": asks}
+            });
+            Self::start(200, &response.to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn test_fetch_imbalance_three_bid_units_to_one_ask_unit() -> Result<()> {
+        let fixture = BookFixture::book(&[("90", "2"), ("89", "1")], &[("91", "1")])?;
+        assert_eq!(fetch_imbalance(&fixture.client).await?, Some(0.5));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_fetch_imbalance_ask_only_at_minus_one() -> Result<()> {
+        let fixture = BookFixture::book(&[], &[("91", "2")])?;
+        assert_eq!(fetch_imbalance(&fixture.client).await?, Some(-1.0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_fetch_imbalance_bid_only_at_plus_one() -> Result<()> {
+        let fixture = BookFixture::book(&[("90", "2")], &[])?;
+        assert_eq!(fetch_imbalance(&fixture.client).await?, Some(1.0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_fetch_book_exchange_rejection_with_unusable_result() -> Result<()> {
+        let fixture = BookFixture::start(
+            200,
+            r#"{"retCode":10001,"retMsg":"invalid parameter","result":null}"#,
+        )?;
+        let err = fetch_book(&fixture.client)
+            .await
+            .err()
+            .context("expected rejection")?;
+        assert_eq!(err.to_string(), "Bybit error 10001: invalid parameter");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_fetch_book_http_503_with_invalid_json() -> Result<()> {
+        let fixture = BookFixture::start(503, "unavailable")?;
+        let err = fetch_book(&fixture.client)
+            .await
+            .err()
+            .context("expected HTTP failure")?;
+        assert_eq!(
+            err.downcast_ref::<reqwest::Error>()
+                .and_then(|e| e.status()),
+            Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+        );
+        Ok(())
+    }
+
+    async fn assert_reported_book(fixture: BookFixture, expected: &str) -> Result<()> {
+        let display = RefCell::new(Display {
+            price: "100".into(),
+            imbalance: "--".into(),
+        });
+        let observe = async {
+            while display.borrow().imbalance == "--" {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(display.borrow().imbalance, expected);
+            assert_eq!(display.borrow().price, "100");
+        };
+        time::timeout(Duration::from_secs(6), async {
+            tokio::select! {
+                result = report_order_book(&fixture.client, &display) => panic!("poller stopped: {result:?}"),
+                () = observe => {}
+            }
+        }).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_zero_total_depth() -> Result<()> {
+        assert_reported_book(BookFixture::book(&[], &[])?, "unavailable").await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_one_bid_unit_to_two_ask_units() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("99", "1")], &[("101", "2")])?,
+            "-0.3333",
+        )
+        .await
     }
 }

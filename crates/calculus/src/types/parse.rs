@@ -20,8 +20,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn enforces_the_eight_decimal_place_limit() {
+    fn test_parse_decimal_scale_8_at_limit() {
         assert_eq!(parse_decimal("0.00000001", false), Ok(Decimal::new(1, 8)));
+    }
+
+    #[test]
+    fn test_parse_decimal_scale_9_above_limit() {
         assert_eq!(
             parse_decimal("0.000000001", false),
             Err(TypeParseError::TooPrecise)
@@ -29,18 +33,48 @@ mod tests {
     }
 
     #[test]
-    fn allows_unsigned_zero_only_when_requested() {
+    fn test_parse_decimal_zero_allowed() {
         assert_eq!(parse_decimal("0", true), Ok(Decimal::ZERO));
+    }
+
+    #[test]
+    fn test_parse_decimal_zero_for_positive_amount() {
         assert_eq!(parse_decimal("0", false), Err(TypeParseError::NonPositive));
+    }
+
+    #[test]
+    fn test_parse_decimal_signed_zero() {
         assert_eq!(parse_decimal("-0.0", true), Err(TypeParseError::Negative));
     }
 
     #[test]
-    fn rejects_negative_and_malformed_amounts() {
+    fn test_parse_decimal_negative_amount() {
         assert_eq!(parse_decimal("-1", true), Err(TypeParseError::Negative));
+    }
+
+    #[test]
+    fn test_parse_decimal_nonnumeric_text() {
         assert_eq!(
             parse_decimal("abc", true),
             Err(TypeParseError::InvalidDecimal)
+        );
+    }
+
+    #[test]
+    fn test_parse_decimal_trailing_zero_scale_7_below_limit() {
+        assert_eq!(parse_decimal("1.0000000", false), Ok(Decimal::ONE));
+    }
+
+    #[test]
+    fn test_parse_decimal_trailing_zero_scale_8_at_limit() {
+        assert_eq!(parse_decimal("1.00000000", false), Ok(Decimal::ONE));
+    }
+
+    #[test]
+    fn test_parse_decimal_trailing_zero_scale_9_above_limit() {
+        assert_eq!(
+            parse_decimal("1.000000000", false),
+            Err(TypeParseError::TooPrecise)
         );
     }
 }

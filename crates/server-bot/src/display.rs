@@ -34,7 +34,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redraws_each_field_without_scrolling() -> io::Result<()> {
+    fn test_write_line_successive_field_updates() -> io::Result<()> {
         let mut line = Display::default();
         let mut output = Vec::new();
         line.write_line(&mut output)?;
@@ -49,5 +49,31 @@ mod tests {
             b"\rBTCUSDT  Price: --  Imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Imbalance: 0.1692\x1b[K\rBTCUSDT  Price: offline  Imbalance: 0.1692\x1b[K"
         );
         Ok(())
+    }
+
+    #[test]
+    fn test_write_line_flush_failure_then_retry() {
+        struct BrokenFlush(Vec<u8>);
+
+        impl Write for BrokenFlush {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.write(bytes)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+
+        let display = Display::default();
+        let mut broken = BrokenFlush(Vec::new());
+        assert_eq!(
+            display.write_line(&mut broken).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        let mut retry = Vec::new();
+        display.write_line(&mut retry).unwrap();
+        assert_eq!(retry, b"\rBTCUSDT  Price: --  Imbalance: --\x1b[K");
+        assert_eq!(broken.0, retry);
     }
 }
