@@ -1,5 +1,6 @@
 use crate::display::Display;
 use anyhow::{Context, Result, bail};
+use calculus::{Asset, BookLevel, Currency, Price, Ticker, book_rate};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use serde::Deserialize;
@@ -103,6 +104,24 @@ struct Book {
     a: Vec<[String; 2]>,
 }
 
+fn parse_levels(rows: &[[String; 2]]) -> anyhow::Result<Vec<BookLevel>> {
+    let ticker = Ticker::new(Asset::BTC, Currency::USDT);
+    rows.iter()
+        .map(|[price, size]| {
+            let price = Price::parse(price, ticker)
+                .map_err(|err| anyhow::anyhow!("Invalid book price {price}: {err:?}"))?;
+            let quantity = size.parse::<f64>().context("Invalid book quantity")?;
+            Ok(BookLevel { price, quantity })
+        })
+        .collect()
+}
+
+fn imbalance(book: &Book) -> anyhow::Result<Option<f64>> {
+    let bids = parse_levels(&book.b)?;
+    let asks = parse_levels(&book.a)?;
+    book_rate(&bids, &asks).map_err(|err| anyhow::anyhow!("Can't calculate bid share: {err:?}"))
+}
+
 fn total_quantity(levels: &[[String; 2]]) -> Result<f64> {
     levels.iter().try_fold(0.0, |sum, [_, size]| {
         Ok(sum + size.parse::<f64>().context("Invalid book quantity")?)
@@ -137,17 +156,19 @@ async fn fetch_imbalance(client: &Client) -> Result<Option<f64>> {
 }
 
 async fn report_order_book(client: &Client, display: &RefCell<Display>) -> Result<()> {
-    let mut minute = time::interval(Duration::from_secs(60));
+    let mut minute = time::interval(Duration::from_secs(1));
     minute.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         minute.tick().await;
-        let imbalance = match fetch_imbalance(client).await {
-            Ok(Some(value)) => format!("{value:.4}"),
-            Ok(None) => "unavailable".into(),
-            Err(_) => "offline".into(),
+        let imbalance_text = match fetch_book(client).await {
+            Ok(book) => match imbalance(&book) {
+                Ok(Some(rate)) => format!("{rate:.2}%"),
+                Ok(None) | Err(_) => "unavailable".to_owned(),
+            },
+            Err(_) => "offline".to_owned(),
         };
         let mut line = display.borrow_mut();
-        line.imbalance = imbalance;
+        line.imbalance = imbalance_text;
         line.draw()?;
     }
 }

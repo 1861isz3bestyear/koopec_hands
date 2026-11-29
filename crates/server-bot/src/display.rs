@@ -22,7 +22,7 @@ impl Display {
     fn write_line(&self, mut output: impl Write) -> io::Result<()> {
         write!(
             output,
-            "\rBTCUSDT  Price: {}  Imbalance: {}\x1b[K",
+            "\rBTCUSDT  Price: {}  Bid ask limit order disbalance: {}\x1b[K",
             self.price, self.imbalance
         )?;
         output.flush()

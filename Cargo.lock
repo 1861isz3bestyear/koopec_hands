@@ -1316,6 +1316,7 @@ name = "server-bot"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "calculus",
  "futures-util",
  "reqwest",
  "rust_decimal",
