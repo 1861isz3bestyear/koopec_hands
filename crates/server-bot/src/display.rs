@@ -40,13 +40,13 @@ mod tests {
         line.write_line(&mut output)?;
         line.price = "61763.90".into();
         line.write_line(&mut output)?;
-        line.imbalance = "0.1692".into();
+        line.imbalance = "32.89%".into();
         line.write_line(&mut output)?;
         line.price = "offline".into();
         line.write_line(&mut output)?;
         assert_eq!(
             output,
-            b"\rBTCUSDT  Price: --  Imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Imbalance: 0.1692\x1b[K\rBTCUSDT  Price: offline  Imbalance: 0.1692\x1b[K"
+            b"\rBTCUSDT  Price: --  Bid ask limit order disbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Bid ask limit order disbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Bid ask limit order disbalance: 32.89%\x1b[K\rBTCUSDT  Price: offline  Bid ask limit order disbalance: 32.89%\x1b[K"
         );
         Ok(())
     }
@@ -73,7 +73,10 @@ mod tests {
         );
         let mut retry = Vec::new();
         display.write_line(&mut retry).unwrap();
-        assert_eq!(retry, b"\rBTCUSDT  Price: --  Imbalance: --\x1b[K");
+        assert_eq!(
+            retry,
+            b"\rBTCUSDT  Price: --  Bid ask limit order disbalance: --\x1b[K"
+        );
         assert_eq!(broken.0, retry);
     }
 }

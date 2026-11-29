@@ -124,7 +124,15 @@ fn imbalance(book: &Book) -> anyhow::Result<Option<f64>> {
 
 fn total_quantity(levels: &[[String; 2]]) -> Result<f64> {
     levels.iter().try_fold(0.0, |sum, [_, size]| {
-        Ok(sum + size.parse::<f64>().context("Invalid book quantity")?)
+        let quantity = size.parse::<f64>().context("Invalid book quantity")?;
+        if !quantity.is_finite() || quantity < 0.0 {
+            bail!("Book quantity must be finite and nonnegative");
+        }
+        let total = sum + quantity;
+        if !total.is_finite() {
+            bail!("Book quantity total overflowed");
+        }
+        Ok(total)
     })
 }
 
@@ -284,7 +292,7 @@ mod tests {
             .build()?;
         let display = RefCell::new(Display {
             price: "100".into(),
-            imbalance: "0.5000".into(),
+            imbalance: "75.00%".into(),
         });
         let observed = async {
             let (connection, _) = proxy.accept().await?;
@@ -460,7 +468,7 @@ with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
     }
 
     #[tokio::test]
-    async fn test_report_order_book_zero_total_depth() -> Result<()> {
+    async fn test_report_order_book_both_sides_empty() -> Result<()> {
         assert_reported_book(BookFixture::book(&[], &[])?, "unavailable").await
     }
 
@@ -468,7 +476,62 @@ with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
     async fn test_report_order_book_one_bid_unit_to_two_ask_units() -> Result<()> {
         assert_reported_book(
             BookFixture::book(&[("99", "1")], &[("101", "2")])?,
-            "-0.3333",
+            "32.89%",
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_empty_bid_side() -> Result<()> {
+        assert_reported_book(BookFixture::book(&[], &[("90", "1")])?, "unavailable").await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_empty_ask_side() -> Result<()> {
+        assert_reported_book(BookFixture::book(&[("90", "1")], &[])?, "unavailable").await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_both_sides_zero_quantity() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("90", "0")], &[("91", "0")])?,
+            "unavailable",
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_malformed_bid_price() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("bad", "1")], &[("91", "1")])?,
+            "unavailable",
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_malformed_ask_size() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("90", "1")], &[("91", "bad")])?,
+            "unavailable",
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_negative_bid_size() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("90", "-1")], &[("91", "1")])?,
+            "unavailable",
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_report_order_book_multiple_bid_levels_equal_ask_notional() -> Result<()> {
+        assert_reported_book(
+            BookFixture::book(&[("90", "0.5"), ("80", "1")], &[("125", "1")])?,
+            "50.00%",
         )
         .await
     }

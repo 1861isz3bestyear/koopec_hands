@@ -173,6 +173,8 @@ mod tests {
         let float = Quantity::new_low_precise(9007199254740992.0, unit);
         assert_eq!(exact, float);
         assert!(exact < next);
-        assert!(float < next);
+        assert_eq!(float, next);
+        assert_eq!(float.partial_cmp(&next), Some(Ordering::Equal));
+        assert_eq!(next.partial_cmp(&float), Some(Ordering::Equal));
     }
 }
