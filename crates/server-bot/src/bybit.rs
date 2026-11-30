@@ -5,13 +5,17 @@ use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use serde::Deserialize;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::time::{self, MissedTickBehavior};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 const SPOT_WS: &str = "wss://stream.bybit.com/v5/public/spot";
+const LINEAR_WS: &str = "wss://streamt.bybit.com/v5/public/linear";
+
 const BOOK_URL: &str = "https://api.bybit.com/v5/market/orderbook";
 const TRADE_TOPIC: &str = "publicTrade.BTCUSDT";
+const BOOK_TOPIC: &str = "orderbook.50.BTCUSDT";
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::builder().timeout(Duration::from_secs(10)).build()?;
@@ -180,6 +184,95 @@ async fn report_order_book(client: &Client, display: &RefCell<Display>) -> Resul
         line.draw()?;
     }
 }
+
+//BLOCK BELLOW HAS TO BE REWRITTEN WITH FINE DDD ARCHITECTURE
+//CHANGE CYCLE TO ITER
+fn apply_side(side: &mut Vec<[String; 2]>, changes: Vec<[String; 2]>) -> Result<()> {
+    for [price, size] in changes {
+        let quantity: f64 = size.parse().context("Invalid")?;
+        match side.iter().position(|level| level[0] == price) {
+            Some(i) if quantity == 0.0 => {
+                side.remove(i);
+            }
+            Some(i) => side[i][1] = size,
+            None if quantity > 0.0 => side.push([price, size]),
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+async fn book_session(display: &RefCell<Display>) -> Result<()> {
+    let (mut socket, _) = connect_async(LINEAR_WS).await?;
+    let subscription = serde_json::json!({
+        "op": "subscribe",
+        "args": [BOOK_TOPIC]
+    });
+    socket.send(Message::text(subscription.to_string())).await?;
+    let mut book: Option<Book> = None;
+    let mut report = time::interval(Duration::from_secs(1));
+    let mut heartbeat = time::interval(Duration::from_secs(20));
+    report.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeat.tick().await;
+
+    loop {
+        tokio::select! {
+            incoming = socket.next() => {
+                match incoming.context("Order-book stream ended")?? {
+                    Message::Text(text) => {
+                        let mut event: serde_json::Value = serde_json::from_str(&text)?;
+                        if event["success"].as_bool() == Some(false) {
+                            bail!("Bubit rejected subscription: {}", event["ret_msg"]);
+                        }
+                        if event ["topic"].as_str() != Some(BOOK_TOPIC) {
+                            continue;
+                        }
+                        let update: Book = serde_json::from_value(event["data"].take())?;
+                        match event["type"].as_str() {
+                            Some("snapshot") => book = Some(update),
+                            Some("delta") => {
+                                let current = book.as_mut().context("Delta before snapshot")?;
+                                apply_side(&mut current.b, update.b)?;
+                                apply_side(&mut current.a, update.a)?;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Message::Ping(data) => socket.send(Message::Pong(data)).await?,
+                    Message::Close(_) => bail!("Bybit closed order-book stream"),
+                    _ => {}
+                }
+            }
+            _ = report.tick() => {
+                if let Some(current) =&book {
+                    let value = match imbalance(current)? {
+                        Some(rate) => format!("{rate:.2}%"),
+                        None => "unavailable".to_owned(),
+                    };
+                    let mut line = display.borrow_mut();
+                    line.imbalance = value;
+                    line.draw()?;
+                }
+            }
+            _ = heartbeat.tick() => {
+                socket.send(Message::text(r#"{"op":"ping"}"#)).await?;
+            }
+        }
+    }
+}
+
+async fn watch_book(display: &RefCell<Display>) -> Result<()> {
+    loop {
+        if book_session(display).await.is_err() {
+            let mut line = display.borrow_mut();
+            line.imbalance = "offline".into();
+            line.draw()?;
+        }
+        time::sleep(Duration::from_secs(5)).await;
+    }
+}
+//BLOCK END
 
 #[cfg(test)]
 mod tests {
