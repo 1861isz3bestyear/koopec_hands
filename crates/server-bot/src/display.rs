@@ -22,7 +22,7 @@ impl Display {
     fn write_line(&self, mut output: impl Write) -> io::Result<()> {
         write!(
             output,
-            "\rBTCUSDT  Price: {}  Bid ask limit order disbalance: {}\x1b[K",
+            "\rBTCUSDT  Price: {}  5m book imbalance: {}\x1b[K",
             self.price, self.imbalance
         )?;
         output.flush()
@@ -46,7 +46,7 @@ mod tests {
         line.write_line(&mut output)?;
         assert_eq!(
             output,
-            b"\rBTCUSDT  Price: --  Bid ask limit order disbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Bid ask limit order disbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  Bid ask limit order disbalance: 32.89%\x1b[K\rBTCUSDT  Price: offline  Bid ask limit order disbalance: 32.89%\x1b[K"
+            b"\rBTCUSDT  Price: --  5m book imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  5m book imbalance: --\x1b[K\rBTCUSDT  Price: 61763.90  5m book imbalance: 32.89%\x1b[K\rBTCUSDT  Price: offline  5m book imbalance: 32.89%\x1b[K"
         );
         Ok(())
     }
@@ -73,10 +73,7 @@ mod tests {
         );
         let mut retry = Vec::new();
         display.write_line(&mut retry).unwrap();
-        assert_eq!(
-            retry,
-            b"\rBTCUSDT  Price: --  Bid ask limit order disbalance: --\x1b[K"
-        );
+        assert_eq!(retry, b"\rBTCUSDT  Price: --  5m book imbalance: --\x1b[K");
         assert_eq!(broken.0, retry);
     }
 }

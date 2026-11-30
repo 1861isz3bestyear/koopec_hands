@@ -4,14 +4,15 @@ Koopec is a Rust workspace for financial calculations and a terminal monitor for
 
 ## Terminal monitor
 
-The monitor updates two fields on one terminal line. They refer to different markets.
+Run `cargo run -p server-bot` from the workspace root. Both fields use Bybit BTCUSDT linear futures.
 
-- **Price** shows the latest BTCUSDT spot trade in each WebSocket batch.
-- **Imbalance** uses the BTCUSDT linear contract order book. At startup and every 60 seconds, the monitor sums the quantities across up to 50 levels per side. It subtracts the ask total from the bid total, then divides by the combined quantity.
+- **Price** is the latest trade price.
+- **5m book imbalance** is the mean sampled ratio in the last closed UTC five-minute bucket. Each observation sums resting BTC quantities within ±3% of the best bid/ask midpoint, including the boundaries, and computes `(bids − asks) / (bids + asks)`.
+- **RSI** is Wilder RSI(25) of those bar means, seeded with the first 25 changes. A flat series yields 50. The oscillator needs 26 valid bars to warm up.
 
-A positive imbalance means the sampled book contains more bid quantity than ask quantity. Both fields start at `--`. A failed feed displays `offline` in its field. The trade stream retries after five seconds. The book displays `unavailable` when total quantity is zero.
+The monitor reconstructs the 1,000-level book and samples the first update of each exchange second. Both sides must reach the band boundaries. A shallow or crossed book displays `unavailable (depth)`. Missing observations are skipped. Bars average the valid observations received, including a partial startup bar. Reconnects rebuild the book from a fresh snapshot and retain the in-memory oscillator history.
 
-**Build status.** An incomplete dependency declaration in [main.rs](crates/server-bot/src/main.rs) currently prevents the monitor from compiling. Once that build issue is resolved, start it from the workspace root with `cargo run -p server-bot` and stop it with Ctrl-C.
+The calculation follows the inspectable BTC five-minute futures RSI settings in [CryptoMetricsPro](https://cryptometricspro.com/ru/orderbook). BTC quantity, midpoint and within-bar sampling are local choices because the reference supplies precomputed source imbalances.
 
 ## Calculus library
 
