@@ -1,4 +1,4 @@
-//! Five-minute means of equally spaced order-book observations and Wilder RSI.
+//! One-minute means of equally spaced order-book observations and Wilder RSI.
 #[derive(Default)]
 pub struct FiveMinute {
     bucket: Option<u64>,
@@ -24,7 +24,7 @@ impl FiveMinute {
             return;
         }
         self.last_second = Some(second);
-        let bucket = second / 300;
+        let bucket = second / 60;
         if self.bucket.replace(bucket).is_some_and(|old| old != bucket) {
             self.closed = (self.count > 0).then(|| self.sum / f64::from(self.count));
             if let Some(mean) = self.closed {
@@ -76,14 +76,14 @@ mod tests {
     #[test]
     fn test_observe_bucket_boundary_and_missing_seconds() {
         let mut bars = FiveMinute::default();
-        bars.observe(297, Some(-0.5));
-        bars.observe(297, Some(1.0));
-        bars.observe(298, None);
-        bars.observe(299, Some(1.0));
+        bars.observe(57, Some(-0.5));
+        bars.observe(57, Some(1.0));
+        bars.observe(58, None);
+        bars.observe(59, Some(1.0));
         assert_eq!(bars.closed, None);
-        bars.observe(300, None);
+        bars.observe(60, None);
         assert_eq!(bars.closed, Some(0.25));
-        bars.observe(600, None);
+        bars.observe(120, None);
         assert_eq!(bars.closed, None);
     }
 
@@ -92,12 +92,12 @@ mod tests {
         for (step, expected) in [(0.02, 100.0), (-0.02, 0.0), (0.0, 50.0)] {
             let mut bars = FiveMinute::default();
             for i in 0..=25 {
-                bars.observe(i * 300, Some(i as f64 * step));
+                bars.observe(i * 60, Some(i as f64 * step));
             }
             assert_eq!(bars.rsi, None);
-            bars.observe(26 * 300, Some(24.0 * step));
+            bars.observe(26 * 60, Some(24.0 * step));
             assert_eq!(bars.rsi, Some(expected));
-            bars.observe(27 * 300, None);
+            bars.observe(27 * 60, None);
             if step > 0.0 {
                 assert!((bars.rsi.unwrap() - 96.0).abs() < 1e-10);
             }

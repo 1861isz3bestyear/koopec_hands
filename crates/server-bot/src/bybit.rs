@@ -126,22 +126,25 @@ struct Depth {
 }
 
 impl Depth {
-    fn ratio(&self) -> Option<f64> {
+    fn ratio(&self) -> Option<(f64, Decimal)> {
         let (&bid, _) = self.bids.last_key_value()?;
         let (&ask, _) = self.asks.first_key_value()?;
         if bid >= ask {
             return None;
         }
         let mid = (bid + ask) / Decimal::TWO;
-        let band = mid * Decimal::new(3, 2);
+        // Use the same observable price distance on both sides.
+        let band = (mid * Decimal::new(3, 2))
+            .min(mid - self.bids.first_key_value()?.0)
+            .min(self.asks.last_key_value()?.0 - mid);
         let low = mid - band;
         let high = mid + band;
-        if *self.bids.first_key_value()?.0 > low || *self.asks.last_key_value()?.0 < high {
-            return None;
-        }
         let bids: Decimal = self.bids.range(low..).map(|(_, q)| q).sum();
         let asks: Decimal = self.asks.range(..=high).map(|(_, q)| q).sum();
-        ((bids - asks).checked_div(bids + asks)?).to_f64()
+        Some((
+            ((bids - asks).checked_div(bids + asks)?).to_f64()?,
+            band / mid * Decimal::ONE_HUNDRED,
+        ))
     }
 }
 
@@ -188,13 +191,15 @@ async fn book_session(
                         let second = event["ts"].as_u64().context("missing book timestamp")? / 1000;
                         if bars.accepts(second) {
                             let ratio = current.ratio();
-                            bars.observe(second, ratio);
+                            bars.observe(second, ratio.map(|(value, _)| value));
                             let mut line = display.borrow_mut();
-                            line.imbalance = match (ratio, bars.closed, bars.rsi) {
-                                (None, _, _) => "unavailable (depth)".into(),
-                                (_, None, _) => "waiting for 5m bar".into(),
-                                (_, Some(raw), Some(rsi)) => format!("{raw:+.4}  RSI {rsi:.2}"),
-                                (_, Some(raw), None) => format!("{raw:+.4}  RSI warming up"),
+                            line.imbalance = match ratio {
+                                None => "unavailable (empty or crossed book)".into(),
+                                Some((value, depth)) => {
+                                    let mean = bars.closed.map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
+                                    let rsi = bars.rsi.map_or_else(|| "warming up".into(), |x| format!("{x:.2}"));
+                                    format!("live {value:+.4} (±{depth:.4}%)  1m {mean}  RSI {rsi}")
+                                }
                             };
                             line.draw()?;
                         }
@@ -300,12 +305,36 @@ mod tests {
             &mut d.asks,
             levels(&[("101", "1"), ("103", "1"), ("103.01", "200")]),
         )?;
-        assert_eq!(d.ratio(), Some(0.6));
+        assert_eq!(d.ratio(), Some((0.6, Decimal::new(3, 0))));
         apply_side(&mut d.bids, levels(&[("97.0", "0"), ("96.99", "0")]))?;
-        assert_eq!(d.ratio(), None);
+        assert_eq!(d.ratio(), Some((0.5, Decimal::ONE)));
         apply_side(&mut d.bids, levels(&[("105", "1")]))?;
         assert_eq!(d.ratio(), None);
         assert!(apply_side(&mut d.asks, levels(&[("101", "-1")])).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_book_session_wss_starts_tls_handshake() -> Result<()> {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+        let endpoint = format!("wss://{}", listener.local_addr()?);
+        let exchange = async {
+            let (mut socket, _) = listener.accept().await?;
+            let mut header = [0; 6];
+            socket.read_exact(&mut header).await?;
+            assert_eq!(header[0], 22); // TLS handshake record
+            assert_eq!(header[5], 1); // ClientHello
+            Ok::<_, anyhow::Error>(())
+        };
+        let display = RefCell::new(Display::default());
+        let mut bars = FiveMinute::default();
+        let (received, session) = time::timeout(Duration::from_secs(5), async {
+            tokio::join!(exchange, book_session(&endpoint, &display, &mut bars))
+        })
+        .await?;
+        received?;
+        assert!(session.is_err()); // Peer closed after receiving the ClientHello.
         Ok(())
     }
 
@@ -367,9 +396,9 @@ mod tests {
                 let update = serde_json::json!({"topic":BOOK_TOPIC,"type":kind,"ts":if kind=="snapshot" {0} else {1000},"data":{"b":bids,"a":asks}});
                 peer.send(Message::text(update.to_string())).await?;
                 let expected = if kind == "snapshot" {
-                    "unavailable (depth)"
+                    "unavailable (empty or crossed book)"
                 } else {
-                    "waiting for 5m bar"
+                    "live +0.3333 (±3.0000%)  1m pending  RSI warming up"
                 };
                 while display.borrow().imbalance != expected {
                     tokio::task::yield_now().await;
@@ -403,7 +432,7 @@ mod tests {
                 ),
                 (1000, "delta", levels(&[("99", "5")]), vec![]),
                 (1100, "delta", vec![], levels(&[("101", "99")])),
-                (300000, "delta", vec![], vec![]),
+                (60000, "delta", vec![], vec![]),
             ] {
                 let event = serde_json::json!({"topic":BOOK_TOPIC,"ts":ts,"type":kind,"data":{"b":bids,"a":asks}});
                 peer.send(Message::text(event.to_string())).await?;

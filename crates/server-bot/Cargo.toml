@@ -8,12 +8,15 @@ rust-version.workspace = true
 calculus = { path = "../calculus/" }
 anyhow = "1.0.105"
 futures-util = { version = "0.3.34", features = ["sink"] }
-reqwest = { version = "0.13.5", features = ["json", "query"] }
 rust_decimal = "1.43.0"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["termios"] }
 
 [lints]
 workspace = true
