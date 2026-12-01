@@ -1,6 +1,8 @@
 use crate::display::Display;
 use anyhow::{Context, Result, bail};
+use calculus::oscillators::five_minute::FiveMinute;
 use futures_util::{SinkExt, StreamExt};
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -8,10 +10,7 @@ use std::time::Duration;
 use tokio::time::{self, MissedTickBehavior};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-use calculus::oscillators::five_minute::FiveMinute;
-use rust_decimal::{Decimal, prelude::ToPrimitive};
 const LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
-
 const TRADE_TOPIC: &str = "publicTrade.BTCUSDT";
 const BOOK_TOPIC: &str = "orderbook.1000.BTCUSDT";
 
@@ -133,7 +132,6 @@ impl Depth {
             return None;
         }
         let mid = (bid + ask) / Decimal::TWO;
-        // Use the same observable price distance on both sides.
         let band = (mid * Decimal::new(3, 2))
             .min(mid - self.bids.first_key_value()?.0)
             .min(self.asks.last_key_value()?.0 - mid);
