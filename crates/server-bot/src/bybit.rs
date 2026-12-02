@@ -454,7 +454,10 @@ mod tests {
         })
         .await?;
         sent?;
-        assert!(session.unwrap_err().to_string().contains("Bybit closed"));
+        assert_eq!(
+            session.unwrap_err().to_string(),
+            "Exchange closed order-book strategy"
+        );
         assert_eq!(smooth.closed, Some(0.25));
         Ok(())
     }
