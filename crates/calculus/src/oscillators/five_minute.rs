@@ -1,6 +1,7 @@
-//! One-minute means of equally spaced order-book observations and Wilder RSI.
+//! Time-bucketed means of equally spaced order-book observations and Wilder RSI.
 #[derive(Default)]
 pub struct FiveMinute {
+    bucket_seconds: Option<u64>,
     bucket: Option<u64>,
     last_second: Option<u64>,
     sum: f64,
@@ -14,6 +15,13 @@ pub struct FiveMinute {
 }
 
 impl FiveMinute {
+    pub fn five_minutes() -> Self {
+        Self {
+            bucket_seconds: Some(300),
+            ..Self::default()
+        }
+    }
+
     pub fn accepts(&self, second: u64) -> bool {
         self.last_second.is_none_or(|last| second > last)
     }
@@ -24,7 +32,7 @@ impl FiveMinute {
             return;
         }
         self.last_second = Some(second);
-        let bucket = second / 60;
+        let bucket = second / self.bucket_seconds.unwrap_or(60);
         if self.bucket.replace(bucket).is_some_and(|old| old != bucket) {
             self.closed = (self.count > 0).then(|| self.sum / f64::from(self.count));
             if let Some(mean) = self.closed {
@@ -85,6 +93,18 @@ mod tests {
         assert_eq!(bars.closed, Some(0.25));
         bars.observe(120, None);
         assert_eq!(bars.closed, None);
+    }
+
+    #[test]
+    fn test_observe_five_minutes_60_and_299_before_boundary_300_at_boundary() {
+        let mut bars = FiveMinute::five_minutes();
+        bars.observe(30, Some(-0.5));
+        bars.observe(60, Some(0.5));
+        assert_eq!(bars.closed, None);
+        bars.observe(299, Some(0.75));
+        assert_eq!(bars.closed, None);
+        bars.observe(300, Some(1.0));
+        assert_eq!(bars.closed, Some(0.25));
     }
 
     #[test]

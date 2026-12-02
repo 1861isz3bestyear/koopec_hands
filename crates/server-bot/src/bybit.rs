@@ -10,6 +10,15 @@ use std::time::Duration;
 use tokio::time::{self, MissedTickBehavior};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+const TRADE_WS: &str = "wss://fstream.binance.com/market/ws";
+const BINANCE_TRADE_TOPIC: &str = "btcusdt@aggTrade";
+const BOOK_WS: &str = "wss://fstream.binance.com/public/ws";
+const BOOK_TOPIC_BINANCE: &str = "btcusdt@depth@100ms";
+const BOOK_SNAPSHOT_URL: &str = "https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=1000";
+
+//  CONNECT directly to each stream: format!("{TRADE_WS}/{TRADE_TOPIC}") and
+//  format!("{BOOK_WS}/{BOOK_TOPIC}")
+//  limit=1000 is initial depth per side
 const LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 const TRADE_TOPIC: &str = "publicTrade.BTCUSDT";
 const BOOK_TOPIC: &str = "orderbook.1000.BTCUSDT";
@@ -49,7 +58,7 @@ struct TradeBatch {
 fn latest_trade_price(text: &str) -> Result<Option<String>> {
     let event: serde_json::Value = serde_json::from_str(text)?;
     if event["success"].as_bool() == Some(false) {
-        bail!("Bybit rejected request: {}", event["ret_msg"]);
+        bail!("Exchange rejected request: {}", event["ret_msg"]);
     }
     if event["topic"].as_str() != Some(TRADE_TOPIC) {
         return Ok(None);
@@ -85,7 +94,7 @@ async fn trade_session(endpoint: &str, display: &RefCell<Display>) -> Result<()>
                         }
                     }
                     Message::Ping(payload) => socket.send(Message::Pong(payload)).await?,
-                    Message::Close(_) => bail!("Bybit closed the connection"),
+                    Message::Close(_) => bail!("Exchange closed the connection"),
                     _ => {}
                 }
             }
@@ -203,7 +212,7 @@ async fn book_session(
                         }
                     }
                     Message::Ping(data) => socket.send(Message::Pong(data)).await?,
-                    Message::Close(_) => bail!("Bybit closed order-book strategy"),
+                    Message::Close(_) => bail!("Exchange closed order-book strategy"),
                     _ => {}
                 }
             }
