@@ -1,6 +1,8 @@
+use crate::book_imbalance::BookImbalanceIndicator;
 use crate::display::Display;
+use aggregation::TimeFrame;
 use anyhow::{Context, Result, bail};
-use calculus::oscillators::{Imbalance, five_minute::FiveMinute};
+use calculus::oscillators::Imbalance;
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -104,7 +106,7 @@ async fn book_session(
     endpoint: &str,
     snapshot_url: &str,
     display: &RefCell<Display>,
-    bars: &mut FiveMinute,
+    indicator: &mut BookImbalanceIndicator,
 ) -> Result<()> {
     let (mut socket, _) = connect_async(endpoint).await?;
 
@@ -151,19 +153,21 @@ async fn book_session(
         previous_id = Some(update.last_id);
 
         let second = update.event_ms / 1000;
-        if bars.accepts(second) {
+        if indicator.accepts(second) {
             let ratio = current.ratio()?;
-            bars.observe(second, ratio.map(|(value, _)| value));
+            let reading = indicator
+                .observe(second, ratio.map(|(value, _)| value))
+                .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
             let mut line = display.borrow_mut();
             line.imbalance = match ratio {
                 None => "unavailable (empty or crossed book)".into(),
                 Some((value, depth)) => {
-                    let mean = bars
-                        .closed
+                    let mean = reading
+                        .mean
                         .map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
-                    let rsi = bars
+                    let rsi = reading
                         .rsi
-                        .map_or_else(|| "warming up".into(), |x| format!("{x:.2}"));
+                        .map_or_else(|| "warming up".into(), |x| format!("{:.2}", x.value()));
                     format!(
                         "live {:+.4} (±{depth:.4}%)  5m {mean}  RSI {rsi}",
                         value.value()
@@ -176,9 +180,9 @@ async fn book_session(
 }
 
 async fn watch_book(display: &RefCell<Display>, endpoint: &str) -> Result<()> {
-    let mut smooth = FiveMinute::five_minutes();
+    let mut indicator = BookImbalanceIndicator::new(TimeFrame::M5);
     loop {
-        if let Err(err) = book_session(endpoint, BOOK_SNAPSHOT_URL, display, &mut smooth).await {
+        if let Err(err) = book_session(endpoint, BOOK_SNAPSHOT_URL, display, &mut indicator).await {
             let mut line = display.borrow_mut();
             line.imbalance = format!("offline: {err}");
             line.draw()?;
@@ -236,7 +240,7 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         };
         let display = RefCell::new(Display::default());
-        let mut bars = FiveMinute::five_minutes();
+        let mut bars = BookImbalanceIndicator::new(TimeFrame::M5);
         let (received, session) = time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 exchange,
@@ -249,10 +253,12 @@ mod tests {
         Ok(())
     }
 
-    async fn replay(messages: &[&str]) -> Result<(Display, FiveMinute, anyhow::Error)> {
+    async fn replay(messages: &[&str]) -> Result<(Display, BookImbalanceIndicator, anyhow::Error)> {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
 
+        // Plain WS replay bypasses the TLS handshake that initializes rustls in production.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let ws = TcpListener::bind(("127.0.0.1", 0)).await?;
         let http = TcpListener::bind(("127.0.0.1", 0)).await?;
         let endpoint = format!("ws://{}", ws.local_addr()?);
@@ -288,7 +294,7 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         };
         let display = RefCell::new(Display::default());
-        let mut bars = FiveMinute::five_minutes();
+        let mut bars = BookImbalanceIndicator::new(TimeFrame::M5);
         let (sent, session) = time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 exchange,
@@ -312,7 +318,7 @@ mod tests {
         ])
         .await?;
         assert!(error.to_string().contains("closed book stream"));
-        assert_eq!(bars.closed, Some(0.25));
+        assert_eq!(bars.reading().mean, Some(0.25));
         assert_eq!(
             display.imbalance,
             "live +0.5000 (±3.0000%)  5m +0.2500  RSI warming up"
@@ -338,7 +344,7 @@ mod tests {
         .await?;
         assert!(error.to_string().contains("Gap"));
         assert_eq!(display.imbalance, "unavailable (empty or crossed book)");
-        assert_eq!(bars.closed, None);
+        assert_eq!(bars.reading().mean, None);
         Ok(())
     }
 }

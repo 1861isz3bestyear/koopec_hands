@@ -1,4 +1,5 @@
 pub mod binance;
+mod book_imbalance;
 pub mod bybit;
 mod display;
 pub mod safeguard;

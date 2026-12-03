@@ -1,4 +1,4 @@
-use calculus::oscillators::{Rsi, wilder_rsi::WilderRsi};
+use calculus::oscillators::rsi::{Rsi, WilderRsi};
 
 fn seed(step: f64) -> (WilderRsi, f64) {
     let mut rsi = WilderRsi::default();

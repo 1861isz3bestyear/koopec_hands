@@ -1,4 +1,15 @@
-use super::Rsi;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rsi(f64);
+
+impl Rsi {
+    pub fn new(value: f64) -> Option<Self> {
+        (0.0..=100.0).contains(&value).then_some(Self(value))
+    }
+
+    pub fn value(self) -> f64 {
+        self.0
+    }
+}
 
 #[derive(Default)]
 pub struct WilderRsi {
@@ -40,5 +51,33 @@ impl WilderRsi {
             100.0 - 100.0 / (1.0 + self.gain / self.loss)
         };
         Rsi::new(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn test_new_at_and_inside_limits() {
+        for value in [
+            0.0_f64,
+            (0.0_f64).next_up(),
+            (100.0_f64).next_down(),
+            100.0_f64,
+        ] {
+            assert_eq!(Rsi::new(value).unwrap().value(), value);
+        }
+    }
+    #[test]
+    fn test_new_immediately_outside_limits() {
+        for value in [(0.0_f64).next_down(), (100.0_f64).next_up()] {
+            assert_eq!(Rsi::new(value), None);
+        }
+    }
+    #[test]
+    fn test_new_nonfinite_values() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Rsi::new(value), None);
+        }
     }
 }
