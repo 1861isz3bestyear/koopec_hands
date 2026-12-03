@@ -15,6 +15,7 @@ serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"]}
+aggregation = { version = "0.1.0", path = "../aggregation" }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["termios"] }
 

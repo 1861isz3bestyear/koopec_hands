@@ -2,6 +2,7 @@ use rust_decimal::Decimal;
 mod bid_ask;
 pub use bid_ask::{BookLevel, book_rate};
 pub mod five_minute;
+pub mod wilder_rsi;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Imbalance(f64);
