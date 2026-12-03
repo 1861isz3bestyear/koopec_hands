@@ -1,8 +1,8 @@
 use crate::display::Display;
 use anyhow::{Context, Result, bail};
-use calculus::oscillators::five_minute::FiveMinute;
+use calculus::oscillators::{Imbalance, five_minute::FiveMinute};
 use futures_util::{SinkExt, StreamExt};
-use rust_decimal::{Decimal, prelude::ToPrimitive};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -76,24 +76,27 @@ struct Depth {
 }
 
 impl Depth {
-    fn ratio(&self) -> Option<(f64, Decimal)> {
-        let (&bid, _) = self.bids.last_key_value()?;
-        let (&ask, _) = self.asks.first_key_value()?;
+    fn ratio(&self) -> Result<Option<(Imbalance, Decimal)>> {
+        let (Some((&bid, _)), Some((&ask, _))) =
+            (self.bids.last_key_value(), self.asks.first_key_value())
+        else {
+            return Ok(None);
+        };
         if bid >= ask {
-            return None;
+            return Ok(None);
         }
         let mid = (bid + ask) / Decimal::TWO;
+        let (&lowest_bid, _) = self.bids.first_key_value().context("missing lowest bid")?;
+        let (&highest_ask, _) = self.asks.last_key_value().context("missing highest ask")?;
         let band = (mid * Decimal::new(3, 2))
-            .min(mid - self.bids.first_key_value()?.0)
-            .min(self.asks.last_key_value()?.0 - mid);
-        let low = mid - band;
-        let high = mid + band;
-        let bids: Decimal = self.bids.range(low..).map(|(_, q)| q).sum();
-        let asks: Decimal = self.asks.range(..=high).map(|(_, q)| q).sum();
-        Some((
-            ((bids - asks).checked_div(bids + asks)?).to_f64()?,
-            band / mid * Decimal::ONE_HUNDRED,
-        ))
+            .min(mid - lowest_bid)
+            .min(highest_ask - mid);
+        let bids: Decimal = self.bids.range((mid - band)..).map(|(_, q)| q).sum();
+        let asks: Decimal = self.asks.range(..=(mid + band)).map(|(_, q)| q).sum();
+        let imbalance = Imbalance::from_depths(bids, asks).map_err(|_| {
+            anyhow::anyhow!("Could not calculate imbalance from {bids} bid and {asks} ask depth")
+        })?;
+        Ok(imbalance.map(|value| (value, band / mid * Decimal::ONE_HUNDRED)))
     }
 }
 
@@ -149,7 +152,7 @@ async fn book_session(
 
         let second = update.event_ms / 1000;
         if bars.accepts(second) {
-            let ratio = current.ratio();
+            let ratio = current.ratio()?;
             bars.observe(second, ratio.map(|(value, _)| value));
             let mut line = display.borrow_mut();
             line.imbalance = match ratio {
@@ -161,7 +164,10 @@ async fn book_session(
                     let rsi = bars
                         .rsi
                         .map_or_else(|| "warming up".into(), |x| format!("{x:.2}"));
-                    format!("live {value:+.4} (±{depth:.4}%)  5m {mean}  RSI {rsi}")
+                    format!(
+                        "live {:+.4} (±{depth:.4}%)  5m {mean}  RSI {rsi}",
+                        value.value()
+                    )
                 }
             };
             line.draw()?;
@@ -192,7 +198,7 @@ mod tests {
     #[test]
     fn test_ratio_band_edges_and_delta_replacement() -> Result<()> {
         let mut d = Depth::default();
-        assert_eq!(d.ratio(), None);
+        assert_eq!(d.ratio()?, None);
         apply_side(
             &mut d.bids,
             levels(&[("99", "3"), ("97", "5"), ("96.99", "100")]),
@@ -201,11 +207,17 @@ mod tests {
             &mut d.asks,
             levels(&[("101", "1"), ("103", "1"), ("103.01", "200")]),
         )?;
-        assert_eq!(d.ratio(), Some((0.6, Decimal::new(3, 0))));
+        assert_eq!(
+            d.ratio()?.map(|(value, band)| (value.value(), band)),
+            Some((0.6, Decimal::new(3, 0)))
+        );
         apply_side(&mut d.bids, levels(&[("97.0", "0"), ("96.99", "0")]))?;
-        assert_eq!(d.ratio(), Some((0.5, Decimal::ONE)));
+        assert_eq!(
+            d.ratio()?.map(|(value, band)| (value.value(), band)),
+            Some((0.5, Decimal::ONE))
+        );
         apply_side(&mut d.bids, levels(&[("105", "1")]))?;
-        assert_eq!(d.ratio(), None);
+        assert_eq!(d.ratio()?, None);
         assert!(apply_side(&mut d.asks, levels(&[("101", "-1")])).is_err());
         Ok(())
     }

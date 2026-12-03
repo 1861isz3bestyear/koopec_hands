@@ -1,4 +1,5 @@
 //! Time-bucketed means of equally spaced order-book observations and Wilder RSI.
+use super::Imbalance;
 #[derive(Default)]
 pub struct FiveMinute {
     bucket_seconds: Option<u64>,
@@ -26,8 +27,8 @@ impl FiveMinute {
         self.last_second.is_none_or(|last| second > last)
     }
 
-    /// Call once per observed exchange second, in increasing time order.
-    pub fn observe(&mut self, second: u64, ratio: Option<f64>) {
+    /// Call once per observed exchange second, in increasing time order
+    pub fn observe(&mut self, second: u64, ratio: Option<Imbalance>) {
         if !self.accepts(second) {
             return;
         }
@@ -42,7 +43,7 @@ impl FiveMinute {
             self.sum = 0.0;
         }
         if let Some(value) = ratio {
-            self.sum += value;
+            self.sum += value.value();
             self.count += 1;
         }
     }
@@ -82,12 +83,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_observe_balanced_then_missing_then_bid_only() {
+        let mut bars = FiveMinute::five_minutes();
+        bars.observe(1, Imbalance::new(0.0));
+        bars.observe(2, None);
+        bars.observe(3, Imbalance::new(1.0));
+        bars.observe(300, None);
+        assert_eq!(bars.closed, Some(0.5));
+    }
+
+    #[test]
     fn test_observe_bucket_boundary_and_missing_seconds() {
         let mut bars = FiveMinute::default();
-        bars.observe(57, Some(-0.5));
-        bars.observe(57, Some(1.0));
+        bars.observe(57, Imbalance::new(-0.5));
+        bars.observe(57, Imbalance::new(1.0));
         bars.observe(58, None);
-        bars.observe(59, Some(1.0));
+        bars.observe(59, Imbalance::new(1.0));
         assert_eq!(bars.closed, None);
         bars.observe(60, None);
         assert_eq!(bars.closed, Some(0.25));
@@ -98,12 +109,12 @@ mod tests {
     #[test]
     fn test_observe_five_minutes_60_and_299_before_boundary_300_at_boundary() {
         let mut bars = FiveMinute::five_minutes();
-        bars.observe(30, Some(-0.5));
-        bars.observe(60, Some(0.5));
+        bars.observe(30, Imbalance::new(-0.5));
+        bars.observe(60, Imbalance::new(0.5));
         assert_eq!(bars.closed, None);
-        bars.observe(299, Some(0.75));
+        bars.observe(299, Imbalance::new(0.75));
         assert_eq!(bars.closed, None);
-        bars.observe(300, Some(1.0));
+        bars.observe(300, Imbalance::new(1.0));
         assert_eq!(bars.closed, Some(0.25));
     }
 
@@ -112,10 +123,10 @@ mod tests {
         for (step, expected) in [(0.02, 100.0), (-0.02, 0.0), (0.0, 50.0)] {
             let mut bars = FiveMinute::default();
             for i in 0..=25 {
-                bars.observe(i * 60, Some(i as f64 * step));
+                bars.observe(i * 60, Imbalance::new(i as f64 * step));
             }
             assert_eq!(bars.rsi, None);
-            bars.observe(26 * 60, Some(24.0 * step));
+            bars.observe(26 * 60, Imbalance::new(24.0 * step));
             assert_eq!(bars.rsi, Some(expected));
             bars.observe(27 * 60, None);
             if step > 0.0 {

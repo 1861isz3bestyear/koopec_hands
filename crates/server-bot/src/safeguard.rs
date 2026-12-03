@@ -86,11 +86,11 @@ impl SafeGuards {
     //to calculus. Returns end and validity of a newly closed window.
     pub fn sample(&mut self, second: u64, usable: bool) -> Option<(u64, bool)> {
         let start = second / BAR_SECS * BAR_SECS;
-        if let Some(window) = self.window.as_mut() {
-            if window.start == start {
-                window.observe(second, usable);
-                return None;
-            }
+        if let Some(window) = self.window.as_mut()
+            && window.start == start
+        {
+            window.observe(second, usable);
+            return None;
         }
         let old = self.window.replace(Window::new(second, usable));
         old.map(|window| (window.start + BAR_SECS, window.complete()))
