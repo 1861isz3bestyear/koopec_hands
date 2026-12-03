@@ -1,8 +1,10 @@
 //! Time-bucketed means of equally spaced order-book observations and Wilder RSI.
 use super::Imbalance;
+use crate::types::TimeFrame;
+
 #[derive(Default)]
 pub struct FiveMinute {
-    bucket_seconds: Option<u64>,
+    time_frame: TimeFrame,
     bucket: Option<u64>,
     last_second: Option<u64>,
     sum: f64,
@@ -16,11 +18,15 @@ pub struct FiveMinute {
 }
 
 impl FiveMinute {
-    pub fn five_minutes() -> Self {
+    pub fn new(time_frame: TimeFrame) -> Self {
         Self {
-            bucket_seconds: Some(300),
+            time_frame,
             ..Self::default()
         }
+    }
+
+    pub fn five_minutes() -> Self {
+        Self::new(TimeFrame::M5)
     }
 
     pub fn accepts(&self, second: u64) -> bool {
@@ -33,7 +39,7 @@ impl FiveMinute {
             return;
         }
         self.last_second = Some(second);
-        let bucket = second / self.bucket_seconds.unwrap_or(60);
+        let bucket = second / self.time_frame.as_secs();
         if self.bucket.replace(bucket).is_some_and(|old| old != bucket) {
             self.closed = (self.count > 0).then(|| self.sum / f64::from(self.count));
             if let Some(mean) = self.closed {
@@ -94,7 +100,7 @@ mod tests {
 
     #[test]
     fn test_observe_bucket_boundary_and_missing_seconds() {
-        let mut bars = FiveMinute::default();
+        let mut bars = FiveMinute::new(TimeFrame::M1);
         bars.observe(57, Imbalance::new(-0.5));
         bars.observe(57, Imbalance::new(1.0));
         bars.observe(58, None);
@@ -121,7 +127,7 @@ mod tests {
     #[test]
     fn test_observe_wilder_seed_25_changes_then_reversal() {
         for (step, expected) in [(0.02, 100.0), (-0.02, 0.0), (0.0, 50.0)] {
-            let mut bars = FiveMinute::default();
+            let mut bars = FiveMinute::new(TimeFrame::M1);
             for i in 0..=25 {
                 bars.observe(i * 60, Imbalance::new(i as f64 * step));
             }
