@@ -1,6 +1,7 @@
 // use crate::display::Display;
 // use anyhow::{Context, Result, bail};
-// use calculus::oscillators::five_minute::FiveMinute;
+// use crate::book_imbalance::BookImbalanceIndicator;
+// use calculus::{oscillators::Imbalance, types::TimeFrame};
 // use futures_util::{SinkExt, StreamExt};
 // use rust_decimal::{Decimal, prelude::ToPrimitive};
 // use serde::Deserialize;
@@ -19,6 +20,7 @@
 // //  CONNECT directly to each stream: format!("{TRADE_WS}/{TRADE_TOPIC}") and
 // //  format!("{BOOK_WS}/{BOOK_TOPIC}")
 // //  limit=1000 is initial depth per side
+// const BOOK_FRAME: TimeFrame = TimeFrame::M5;
 // const LINEAR_WS: &str = "wss://stream.bybit.com/v5/public/linear";
 // const TRADE_TOPIC: &str = "publicTrade.BTCUSDT";
 // const BOOK_TOPIC: &str = "orderbook.1000.BTCUSDT";
@@ -158,7 +160,7 @@
 // async fn book_session(
 //     endpoint: &str,
 //     display: &RefCell<Display>,
-//     bars: &mut FiveMinute,
+//     bars: &mut BookImbalanceIndicator,
 // ) -> Result<()> {
 //     let (mut socket, _) = connect_async(endpoint).await?;
 //     socket
@@ -197,17 +199,14 @@
 //                         apply_side(&mut current.asks, update.a)?;
 //                         let second = event["ts"].as_u64().context("missing book timestamp")? / 1000;
 //                         if bars.accepts(second) {
-//                             let ratio = current.ratio();
-//                             bars.observe(second, ratio.map(|(value, _)| value));
+//                             let ratio = current.ratio().and_then(|(value, depth)| {
+//                                 Imbalance::new(value).map(|imbalance| (imbalance, depth))
+//                             });
+//                             let reading = bars.observe(second, ratio.map(|(value, _)| value))
+//                                 .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
 //                             let mut line = display.borrow_mut();
-//                             line.imbalance = match ratio {
-//                                 None => "unavailable (empty or crossed book)".into(),
-//                                 Some((value, depth)) => {
-//                                     let mean = bars.closed.map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
-//                                     let rsi = bars.rsi.map_or_else(|| "warming up".into(), |x| format!("{x:.2}"));
-//                                     format!("live {value:+.4} (±{depth:.4}%)  1m {mean}  RSI {rsi}")
-//                                 }
-//                             };
+//                             line.update_rsi(reading.rsi, ratio.is_some());
+//                             line.update_imbalance(bars.frame(), ratio, reading.mean);
 //                             line.draw()?;
 //                         }
 //                     }
@@ -224,7 +223,7 @@
 // }
 //
 // async fn watch_book(display: &RefCell<Display>, endpoint: &str) -> Result<()> {
-//     let mut smooth = FiveMinute::default();
+//     let mut smooth = BookImbalanceIndicator::new(BOOK_FRAME);
 //     loop {
 //         if let Err(err) = book_session(endpoint, display, &mut smooth).await {
 //             let mut line = display.borrow_mut();
@@ -335,7 +334,7 @@
 //             Ok::<_, anyhow::Error>(())
 //         };
 //         let display = RefCell::new(Display::default());
-//         let mut bars = FiveMinute::default();
+//         let mut bars = BookImbalanceIndicator::new(BOOK_FRAME);
 //         let (received, session) = time::timeout(Duration::from_secs(5), async {
 //             tokio::join!(exchange, book_session(&endpoint, &display, &mut bars))
 //         })
@@ -403,9 +402,9 @@
 //                 let update = serde_json::json!({"topic":BOOK_TOPIC,"type":kind,"ts":if kind=="snapshot" {0} else {1000},"data":{"b":bids,"a":asks}});
 //                 peer.send(Message::text(update.to_string())).await?;
 //                 let expected = if kind == "snapshot" {
-//                     "unavailable (empty or crossed book)"
+//                     "unavailable (empty or crossed book)".to_owned()
 //                 } else {
-//                     "live +0.3333 (±3.0000%)  1m pending  RSI warming up"
+//                     format!("live +0.3333 (±3.0000%)  {BOOK_FRAME} pending")
 //                 };
 //                 while display.borrow().imbalance != expected {
 //                     tokio::task::yield_now().await;
@@ -448,7 +447,7 @@
 //             Ok::<_, anyhow::Error>(())
 //         };
 //         let display = RefCell::new(Display::default());
-//         let mut smooth = FiveMinute::default();
+//         let mut smooth = BookImbalanceIndicator::new(BOOK_FRAME);
 //         let (sent, session) = time::timeout(Duration::from_secs(5), async {
 //             tokio::join!(exchange, book_session(&endpoint, &display, &mut smooth))
 //         })
@@ -458,7 +457,7 @@
 //             session.unwrap_err().to_string(),
 //             "Exchange closed order-book strategy"
 //         );
-//         assert_eq!(smooth.closed, Some(0.25));
+//         assert_eq!(smooth.reading().mean, Some(0.25));
 //         Ok(())
 //     }
 //
@@ -474,7 +473,7 @@
 //             Ok::<_, anyhow::Error>(peer)
 //         };
 //         let display = RefCell::new(Display::default());
-//         let mut smooth = FiveMinute::default();
+//         let mut smooth = BookImbalanceIndicator::new(BOOK_FRAME);
 //         let (peer, result) = time::timeout(Duration::from_secs(5), async {
 //             tokio::join!(exchange, book_session(&endpoint, &display, &mut smooth))
 //         })
