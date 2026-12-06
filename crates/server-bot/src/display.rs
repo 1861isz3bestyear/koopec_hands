@@ -1,8 +1,10 @@
+use calculus::oscillators::rsi::Rsi;
 use std::io::{self, Write};
 
 pub(crate) struct Display {
     pub(crate) price: String,
     pub(crate) imbalance: String,
+    pub(crate) confirm: String,
 }
 
 impl Default for Display {
@@ -10,6 +12,7 @@ impl Default for Display {
         Self {
             price: "--".into(),
             imbalance: "--".into(),
+            confirm: "--".into(),
         }
     }
 }
@@ -29,7 +32,10 @@ impl Display {
     }
 
     fn write_line(&self, mut output: impl Write, columns: usize) -> io::Result<()> {
-        let status = format!("BTCUSDT {}  {}", self.price, self.imbalance);
+        let status = format!(
+            "BTCUSDT {}  RSI {}  {}",
+            self.price, self.confirm, self.imbalance
+        );
         // Reserve the final column so a refresh never triggers terminal autowrap.
         let visible: String = status
             .chars()
@@ -45,6 +51,14 @@ impl Display {
         write!(output, "\r{visible}\x1b[K")?;
         output.flush()
     }
+
+    pub(crate) fn update_rsi(&mut self, rsi: Option<Rsi>, book_available: bool) {
+        self.confirm = match (book_available, rsi) {
+            (true, Some(rsi)) => rsi.to_string(),
+            (true, None) => "warming up".into(),
+            (false, _) => "unavailable".into(),
+        };
+    }
 }
 
 #[cfg(test)]
@@ -52,10 +66,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_update_rsi_thresholds_then_feed_loss_and_recovery() {
+        let mut line = Display::default();
+        for (value, expected) in [
+            (29.99, "29.99 (Short)"),
+            (30.0, "30.00 (None)"),
+            (30.01, "30.01 (None)"),
+            (69.99, "69.99 (None)"),
+            (70.0, "70.00 (None)"),
+            (70.01, "70.01 (Long)"),
+        ] {
+            line.update_rsi(Rsi::new(value), true);
+            assert_eq!(line.confirm, expected);
+        }
+        line.update_rsi(Rsi::new(80.0), false);
+        assert_eq!(line.confirm, "unavailable");
+        line.update_rsi(None, true);
+        assert_eq!(line.confirm, "warming up");
+    }
+
+    #[test]
     fn test_write_line_narrow_terminal_during_warmup() -> io::Result<()> {
         let line = Display {
             price: "59011.40".into(),
-            imbalance: "live +0.0567 (±0.4376%)  1m pending  RSI warming up".into(),
+            imbalance: "live +0.0567 (±0.4376%)  5m pending".into(),
+            confirm: "warming up".into(),
         };
         for width in [1, 32, 72] {
             let mut output = Vec::new();
@@ -68,7 +103,7 @@ mod tests {
                 .unwrap();
             assert!(visible.chars().count() < width);
             if width == 72 {
-                assert!(visible.ends_with("RSI warming up"));
+                assert!(visible.starts_with("BTCUSDT 59011.40  RSI warming up  live"));
             }
         }
         Ok(())
@@ -87,7 +122,7 @@ mod tests {
         line.write_line(&mut output, 72)?;
         assert_eq!(
             output,
-            b"\rBTCUSDT --  --\x1b[K\rBTCUSDT 61763.90  --\x1b[K\rBTCUSDT 61763.90  32.89%\x1b[K\rBTCUSDT offline  32.89%\x1b[K"
+            b"\rBTCUSDT --  RSI --  --\x1b[K\rBTCUSDT 61763.90  RSI --  --\x1b[K\rBTCUSDT 61763.90  RSI --  32.89%\x1b[K\rBTCUSDT offline  RSI --  32.89%\x1b[K"
         );
         Ok(())
     }
@@ -114,7 +149,7 @@ mod tests {
         );
         let mut retry = Vec::new();
         display.write_line(&mut retry, 72).unwrap();
-        assert_eq!(retry, b"\rBTCUSDT --  --\x1b[K");
+        assert_eq!(retry, b"\rBTCUSDT --  RSI --  --\x1b[K");
         assert_eq!(broken.0, retry);
     }
 }

@@ -1,4 +1,5 @@
 use super::confirm::Trenary;
+use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rsi(f64);
 
@@ -12,12 +13,18 @@ impl Rsi {
     }
 
     //HARDCODED RSI TRIGGER: 30 and 70
-    pub async fn confirm(level: &Self) -> Trenary {
-        match level.value() {
+    pub fn confirm(&self) -> Trenary {
+        match self.value() {
             x if x > 70.0 => Trenary::Long,
             x if x < 30.0 => Trenary::Short,
             _ => Trenary::None,
         }
+    }
+}
+
+impl fmt::Display for Rsi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:.2} ({})", self.value(), self.confirm())
     }
 }
 

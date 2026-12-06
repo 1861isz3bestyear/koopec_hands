@@ -159,19 +159,14 @@ async fn book_session(
                 .observe(second, ratio.map(|(value, _)| value))
                 .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
             let mut line = display.borrow_mut();
+            line.update_rsi(reading.rsi, ratio.is_some());
             line.imbalance = match ratio {
                 None => "unavailable (empty or crossed book)".into(),
                 Some((value, depth)) => {
                     let mean = reading
                         .mean
                         .map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
-                    let rsi = reading
-                        .rsi
-                        .map_or_else(|| "warming up".into(), |x| format!("{:.2}", x.value()));
-                    format!(
-                        "live {:+.4} (±{depth:.4}%)  5m {mean}  RSI {rsi}",
-                        value.value()
-                    )
+                    format!("live {:+.4} (±{depth:.4}%)  5m {mean}", value.value())
                 }
             };
             line.draw()?;
@@ -180,10 +175,11 @@ async fn book_session(
 }
 
 async fn watch_book(display: &RefCell<Display>, endpoint: &str) -> Result<()> {
-    let mut indicator = BookImbalanceIndicator::new(TimeFrame::M5);
+    let mut indicator = BookImbalanceIndicator::new(TimeFrame::M1);
     loop {
         if let Err(err) = book_session(endpoint, BOOK_SNAPSHOT_URL, display, &mut indicator).await {
             let mut line = display.borrow_mut();
+            line.update_rsi(None, false);
             line.imbalance = format!("offline: {err}");
             line.draw()?;
         }
@@ -319,10 +315,8 @@ mod tests {
         .await?;
         assert!(error.to_string().contains("closed book stream"));
         assert_eq!(bars.reading().mean, Some(0.25));
-        assert_eq!(
-            display.imbalance,
-            "live +0.5000 (±3.0000%)  5m +0.2500  RSI warming up"
-        );
+        assert_eq!(display.imbalance, "live +0.5000 (±3.0000%)  5m +0.2500");
+        assert_eq!(display.confirm, "warming up");
         Ok(())
     }
 
