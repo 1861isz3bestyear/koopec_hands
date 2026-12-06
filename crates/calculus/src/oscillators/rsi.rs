@@ -1,3 +1,4 @@
+use super::confirm::Trenary;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rsi(f64);
 
@@ -8,6 +9,15 @@ impl Rsi {
 
     pub fn value(self) -> f64 {
         self.0
+    }
+
+    //HARDCODED RSI TRIGGER: 30 and 70
+    pub async fn confirm(level: &Self) -> Trenary {
+        match level.value() {
+            x if x > 70.0 => Trenary::Long,
+            x if x < 30.0 => Trenary::Short,
+            _ => Trenary::None,
+        }
     }
 }
 

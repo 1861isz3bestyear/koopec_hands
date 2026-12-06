@@ -1,3 +1,4 @@
+pub mod confirm;
 use rust_decimal::Decimal;
 mod bid_ask;
 pub use bid_ask::{BookLevel, book_rate};
