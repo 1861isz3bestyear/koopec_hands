@@ -1,4 +1,4 @@
-use crate::time_frame::TimeFrame;
+use super::TimeFrame;
 
 #[derive(Debug, PartialEq)]
 pub struct ClosedMeanBar {

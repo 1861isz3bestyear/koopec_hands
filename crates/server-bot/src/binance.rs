@@ -1,8 +1,8 @@
 use crate::book_imbalance::BookImbalanceIndicator;
 use crate::display::Display;
-use aggregation::TimeFrame;
 use anyhow::{Context, Result, bail};
 use calculus::oscillators::Imbalance;
+use calculus::types::TimeFrame;
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
 use serde::Deserialize;

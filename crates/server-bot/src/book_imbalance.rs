@@ -1,4 +1,4 @@
-use aggregation::{MeanBars, MeanBarsError, TimeFrame};
+use aggregation::income::{MeanBars, MeanBarsError, TimeFrame};
 use calculus::oscillators::{
     Imbalance,
     rsi::{Rsi, WilderRsi},

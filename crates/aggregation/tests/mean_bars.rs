@@ -1,4 +1,4 @@
-use aggregation::{ClosedMeanBar, MeanBars, MeanBarsError, TimeFrame};
+use aggregation::income::{ClosedMeanBar, MeanBars, MeanBarsError, TimeFrame};
 
 #[test]
 fn test_observe_second_before_at_and_after_each_frame_boundary() {
