@@ -160,15 +160,7 @@ async fn book_session(
                 .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
             let mut line = display.borrow_mut();
             line.update_rsi(reading.rsi, ratio.is_some());
-            line.imbalance = match ratio {
-                None => "unavailable (empty or crossed book)".into(),
-                Some((value, depth)) => {
-                    let mean = reading
-                        .mean
-                        .map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
-                    format!("live {:+.4} (±{depth:.4}%)  5m {mean}", value.value())
-                }
-            };
+            line.update_imbalance(indicator.frame(), ratio, reading.mean);
             line.draw()?;
         }
     }

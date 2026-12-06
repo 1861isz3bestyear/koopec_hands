@@ -25,6 +25,10 @@ impl BookImbalanceIndicator {
         }
     }
 
+    pub(crate) fn frame(&self) -> TimeFrame {
+        self.bars.frame()
+    }
+
     pub(crate) fn accepts(&self, second: u64) -> bool {
         self.bars.accepts(second)
     }

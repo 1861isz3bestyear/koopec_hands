@@ -29,6 +29,10 @@ impl MeanBars {
         }
     }
 
+    pub fn frame(&self) -> TimeFrame {
+        self.frame
+    }
+
     pub fn accepts(&self, second: u64) -> bool {
         self.last_second.is_none_or(|last| second > last)
     }

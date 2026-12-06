@@ -1,4 +1,6 @@
-use calculus::oscillators::rsi::Rsi;
+use calculus::oscillators::{Imbalance, rsi::Rsi};
+use calculus::types::TimeFrame;
+use rust_decimal::Decimal;
 use std::io::{self, Write};
 
 pub(crate) struct Display {
@@ -52,6 +54,21 @@ impl Display {
         output.flush()
     }
 
+    pub(crate) fn update_imbalance(
+        &mut self,
+        frame: TimeFrame,
+        ratio: Option<(Imbalance, Decimal)>,
+        mean: Option<f64>,
+    ) {
+        self.imbalance = match ratio {
+            None => "unavailable (empty or crossed book)".into(),
+            Some((value, depth)) => {
+                let mean = mean.map_or_else(|| "pending".into(), |x| format!("{x:+.4}"));
+                format!("live {:+.4} (±{depth:.4}%)  {frame} {mean}", value.value())
+            }
+        };
+    }
+
     pub(crate) fn update_rsi(&mut self, rsi: Option<Rsi>, book_available: bool) {
         self.confirm = match (book_available, rsi) {
             (true, Some(rsi)) => rsi.to_string(),
@@ -87,11 +104,17 @@ mod tests {
 
     #[test]
     fn test_write_line_narrow_terminal_during_warmup() -> io::Result<()> {
-        let line = Display {
+        let mut line = Display {
             price: "59011.40".into(),
-            imbalance: "live +0.0567 (±0.4376%)  5m pending".into(),
             confirm: "warming up".into(),
+            ..Display::default()
         };
+        line.update_imbalance(
+            TimeFrame::M1,
+            Some((Imbalance::new(0.0567).unwrap(), Decimal::new(4376, 4))),
+            None,
+        );
+        assert_eq!(line.imbalance, "live +0.0567 (±0.4376%)  1m pending");
         for width in [1, 32, 72] {
             let mut output = Vec::new();
             line.write_line(&mut output, width)?;
