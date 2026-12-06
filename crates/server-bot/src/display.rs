@@ -152,4 +152,15 @@ mod tests {
         assert_eq!(retry, b"\rBTCUSDT --  RSI --  --\x1b[K");
         assert_eq!(broken.0, retry);
     }
+
+    #[test]
+    fn test_update_rsi_live_then_offline_without_reading_then_live() {
+        let mut line = Display::default();
+        line.update_rsi(Rsi::new(90.0), true);
+        assert_eq!(line.confirm, "90.00 (Long)");
+        line.update_rsi(None, false);
+        assert_eq!(line.confirm, "unavailable");
+        line.update_rsi(Rsi::new(10.0), true);
+        assert_eq!(line.confirm, "10.00 (Short)");
+    }
 }

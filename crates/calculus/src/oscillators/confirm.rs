@@ -16,3 +16,23 @@ impl fmt::Display for Trenary {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fmt_long() {
+        assert_eq!(Trenary::Long.to_string(), "Long");
+    }
+
+    #[test]
+    fn test_fmt_short() {
+        assert_eq!(Trenary::Short.to_string(), "Short");
+    }
+
+    #[test]
+    fn test_fmt_none() {
+        assert_eq!(Trenary::None.to_string(), "None");
+    }
+}

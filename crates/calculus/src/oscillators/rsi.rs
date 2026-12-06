@@ -97,4 +97,56 @@ mod tests {
             assert_eq!(Rsi::new(value), None);
         }
     }
+
+    #[test]
+    fn test_confirm_immediately_below_30() {
+        assert_eq!(
+            Rsi::new(30.0_f64.next_down()).unwrap().confirm(),
+            Trenary::Short
+        );
+    }
+
+    #[test]
+    fn test_confirm_30_at_lower_threshold() {
+        assert_eq!(Rsi::new(30.0).unwrap().confirm(), Trenary::None);
+    }
+
+    #[test]
+    fn test_confirm_immediately_above_30() {
+        assert_eq!(
+            Rsi::new(30.0_f64.next_up()).unwrap().confirm(),
+            Trenary::None
+        );
+    }
+
+    #[test]
+    fn test_confirm_immediately_below_70() {
+        assert_eq!(
+            Rsi::new(70.0_f64.next_down()).unwrap().confirm(),
+            Trenary::None
+        );
+    }
+
+    #[test]
+    fn test_confirm_70_at_upper_threshold() {
+        assert_eq!(Rsi::new(70.0).unwrap().confirm(), Trenary::None);
+    }
+
+    #[test]
+    fn test_confirm_immediately_above_70() {
+        assert_eq!(
+            Rsi::new(70.0_f64.next_up()).unwrap().confirm(),
+            Trenary::Long
+        );
+    }
+
+    #[test]
+    fn test_fmt_below_30_rounds_to_threshold() {
+        assert_eq!(Rsi::new(29.999).unwrap().to_string(), "30.00 (Short)");
+    }
+
+    #[test]
+    fn test_fmt_above_70_rounds_to_threshold() {
+        assert_eq!(Rsi::new(70.001).unwrap().to_string(), "70.00 (Long)");
+    }
 }

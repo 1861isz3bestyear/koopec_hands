@@ -21,13 +21,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_confirm_directional_and_neutral_readings() {
-        for (value, expected) in [
-            (25.0, Some(OrderDirection::Short)),
-            (50.0, None),
-            (75.0, Some(OrderDirection::Long)),
-        ] {
-            assert_eq!(OrderDirection::confirm(Rsi::new(value).unwrap()), expected);
-        }
+    fn test_confirm_below_30() {
+        assert_eq!(
+            OrderDirection::confirm(Rsi::new(29.999).unwrap()),
+            Some(OrderDirection::Short)
+        );
+    }
+
+    #[test]
+    fn test_confirm_30_at_lower_threshold() {
+        assert_eq!(OrderDirection::confirm(Rsi::new(30.0).unwrap()), None);
+    }
+
+    #[test]
+    fn test_confirm_70_at_upper_threshold() {
+        assert_eq!(OrderDirection::confirm(Rsi::new(70.0).unwrap()), None);
+    }
+
+    #[test]
+    fn test_confirm_above_70() {
+        assert_eq!(
+            OrderDirection::confirm(Rsi::new(70.001).unwrap()),
+            Some(OrderDirection::Long)
+        );
     }
 }

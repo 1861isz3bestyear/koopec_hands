@@ -338,7 +338,21 @@ mod tests {
         .await?;
         assert!(error.to_string().contains("Gap"));
         assert_eq!(display.imbalance, "unavailable (empty or crossed book)");
+        assert_eq!(display.confirm, "unavailable");
         assert_eq!(bars.reading().mean, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_book_session_crossed_book_then_crossing_bid_removed() -> Result<()> {
+        let (display, _, error) = replay(&[
+            r#"{"U":10,"u":10,"pu":9,"E":0,"b":[["104","1"]],"a":[]}"#,
+            r#"{"U":11,"u":11,"pu":10,"E":1000,"b":[["104","0"]],"a":[]}"#,
+        ])
+        .await?;
+        assert!(error.to_string().contains("closed book stream"));
+        assert!(display.imbalance.starts_with("live +0.0000"));
+        assert_eq!(display.confirm, "warming up");
         Ok(())
     }
 }
