@@ -25,6 +25,18 @@ jobs:
       matrix:
         debian: ['11', '12']
     steps:
+      - name: Use archived Bullseye repositories
+        if: matrix.debian == '11'
+        run: |
+          # Use only the signed archive indexes in this disposable CI container.
+          cat > /tmp/bullseye.list <<'SOURCES'
+          deb http://archive.debian.org/debian bullseye main
+          deb http://archive.debian.org/debian-security bullseye-security main
+          SOURCES
+          cat > /etc/apt/apt.conf.d/99bullseye-archive <<'APT'
+          Dir::Etc::sourcelist "/tmp/bullseye.list";
+          Dir::Etc::sourceparts "-";
+          APT
       - name: Install build and test dependencies
         run: |
           apt-get update
