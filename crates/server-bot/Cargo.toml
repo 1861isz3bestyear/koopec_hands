@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+storage = { path = "../storage/" }
 calculus = { path = "../calculus/" }
 anyhow = "1.0.105"
 futures-util = { version = "0.3.34", features = ["sink"] }
@@ -21,3 +22,7 @@ rustix = { version = "1", features = ["termios"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }
+tempfile = "3.27.0"

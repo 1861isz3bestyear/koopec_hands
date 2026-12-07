@@ -39,7 +39,7 @@ impl Store {
             INSERT INTO oscillator_samples (exchange, symbol, frame_seconds, indicator, end_second, mean, rsi)
             VALUES (?,?,?,?,?,?,?)
             ON CONFLICT (exchange, symbol, frame_seconds, indicator, end_second)
-            DO UPDATE SET mean = exclueded.mean, rsi = excluded.rsi
+            DO UPDATE SET mean = excluded.mean, rsi = excluded.rsi
             "#,
         )
         .bind(sample.exchange)

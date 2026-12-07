@@ -1,8 +1,6 @@
-use aggregation::income::{MeanBars, MeanBarsError, TimeFrame};
-use calculus::oscillators::{
-    Imbalance,
-    rsi::{Rsi, WilderRsi},
-};
+use aggregation::income::{MeanBarsError, TimeFrame};
+use aggregation::outcome::{ClosedOscilatorSample, OscillatorBars};
+use calculus::oscillators::{Imbalance, rsi::Rsi};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct BookImbalanceReading {
@@ -11,16 +9,14 @@ pub(crate) struct BookImbalanceReading {
 }
 
 pub(crate) struct BookImbalanceIndicator {
-    bars: MeanBars,
-    rsi: WilderRsi,
+    bars: OscillatorBars,
     reading: BookImbalanceReading,
 }
 
 impl BookImbalanceIndicator {
     pub(crate) fn new(frame: TimeFrame) -> Self {
         Self {
-            bars: MeanBars::new(frame),
-            rsi: WilderRsi::default(),
+            bars: OscillatorBars::new(frame),
             reading: BookImbalanceReading::default(),
         }
     }
@@ -41,17 +37,18 @@ impl BookImbalanceIndicator {
         &mut self,
         second: u64,
         imbalance: Option<Imbalance>,
-    ) -> Result<BookImbalanceReading, MeanBarsError> {
+    ) -> Result<Option<ClosedOscilatorSample>, MeanBarsError> {
         let sample = imbalance.map(Imbalance::value);
 
-        if let Some(closed) = self.bars.observe(second, sample)? {
+        let closed = self.bars.observe(second, sample)?;
+        if let Some(closed) = &closed {
             self.reading.mean = closed.mean;
 
-            if let Some(mean) = closed.mean {
-                self.reading.rsi = self.rsi.update(mean);
+            if closed.mean.is_some() {
+                self.reading.rsi = closed.rsi;
             }
         }
-        Ok(self.reading())
+        Ok(closed)
     }
 }
 
@@ -69,20 +66,22 @@ mod tests {
             let reading = indicator
                 .observe(u64::from(index) * bar_seconds, mean)
                 .unwrap();
-            assert_eq!(reading.rsi, None);
+            assert!(reading.is_none_or(|bar| bar.rsi.is_none()));
         }
 
-        let warm = indicator.observe(26 * bar_seconds, None).unwrap();
+        let warm = indicator.observe(26 * bar_seconds, None).unwrap().unwrap();
         assert_eq!(warm.mean, Some(25.0 * step));
         assert_eq!(warm.rsi.map(Rsi::value), Some(100.0));
 
         let empty = indicator
             .observe(27 * bar_seconds, Imbalance::new(24.0 * step))
             .unwrap();
+        let empty = empty.unwrap();
         assert_eq!(empty.mean, None);
-        assert_eq!(empty.rsi, warm.rsi);
+        assert_eq!(empty.rsi, None);
+        assert_eq!(indicator.reading().rsi, warm.rsi);
 
-        let next = indicator.observe(28 * bar_seconds, None).unwrap();
+        let next = indicator.observe(28 * bar_seconds, None).unwrap().unwrap();
         assert_eq!(next.mean, Some(24.0 * step));
         assert!((next.rsi.unwrap().value() - 96.0).abs() < 1e-10);
     }
@@ -91,16 +90,24 @@ mod tests {
     fn test_observe_duplicate_then_older_then_new_second_before_rollover() {
         let mut indicator = BookImbalanceIndicator::new(TimeFrame::M5);
         indicator.observe(299, Imbalance::new(0.5)).unwrap();
-        let closed = indicator.observe(300, Imbalance::new(-1.0)).unwrap();
+        let closed = indicator
+            .observe(300, Imbalance::new(-1.0))
+            .unwrap()
+            .unwrap();
         assert_eq!(closed.mean, Some(0.5));
         for second in [300, 299] {
             assert!(!indicator.accepts(second));
             let reading = indicator.observe(second, Imbalance::new(1.0)).unwrap();
-            assert_eq!(reading.mean, closed.mean);
+            assert!(reading.is_none());
+            assert_eq!(indicator.reading().mean, closed.mean);
         }
         assert!(indicator.accepts(301));
         let reading = indicator.observe(301, Imbalance::new(0.0)).unwrap();
-        assert_eq!(reading.mean, closed.mean);
-        assert_eq!(indicator.observe(600, None).unwrap().mean, Some(-0.5));
+        assert!(reading.is_none());
+        assert_eq!(indicator.reading().mean, closed.mean);
+        assert_eq!(
+            indicator.observe(600, None).unwrap().unwrap().mean,
+            Some(-0.5)
+        );
     }
 }

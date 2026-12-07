@@ -1,5 +1,7 @@
 use crate::book_imbalance::BookImbalanceIndicator;
 use crate::display::Display;
+use crate::persistence::save_closed_sample;
+use aggregation::outcome::ClosedOscilatorSample;
 use anyhow::{Context, Result, bail};
 use calculus::oscillators::Imbalance;
 use calculus::types::TimeFrame;
@@ -9,6 +11,7 @@ use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Duration;
+use storage::Store;
 use tokio::time;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -19,8 +22,9 @@ const BOOK_SNAPSHOT_URL: &str = "https://fapi.binance.com/fapi/v1/depth?symbol=B
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = format!("{BOOK_WS}/{BOOK_TOPIC}");
     let display = RefCell::new(Display::default());
+    let store = storage::Store::open("oscillators.sqlite").await?;
     display.borrow().draw()?;
-    watch_book(&display, &endpoint).await?;
+    watch_book(&display, &endpoint, &store).await?;
     Ok(())
 }
 
@@ -102,12 +106,26 @@ impl Depth {
     }
 }
 
+async fn flush_closed_sample(
+    store: &Store,
+    pending: &mut Option<ClosedOscilatorSample>,
+) -> Result<()> {
+    if let Some(sample) = pending.as_ref() {
+        save_closed_sample(store, "binance", "BTCUSDT", "book_imbalance", sample).await?;
+        *pending = None;
+    }
+    Ok(())
+}
+
 async fn book_session(
     endpoint: &str,
     snapshot_url: &str,
     display: &RefCell<Display>,
     indicator: &mut BookImbalanceIndicator,
+    store: &Store,
+    pending: &mut Option<ClosedOscilatorSample>,
 ) -> Result<()> {
+    flush_closed_sample(store, pending).await?;
     let (mut socket, _) = connect_async(endpoint).await?;
 
     let snapshot: BinanceSnapshot = reqwest::Client::new()
@@ -155,9 +173,11 @@ async fn book_session(
         let second = update.event_ms / 1000;
         if indicator.accepts(second) {
             let ratio = current.ratio()?;
-            let reading = indicator
+            *pending = indicator
                 .observe(second, ratio.map(|(value, _)| value))
                 .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
+            flush_closed_sample(store, pending).await?;
+            let reading = indicator.reading();
             let mut line = display.borrow_mut();
             line.update_rsi(reading.rsi, ratio.is_some());
             line.update_imbalance(indicator.frame(), ratio, reading.mean);
@@ -166,10 +186,20 @@ async fn book_session(
     }
 }
 
-async fn watch_book(display: &RefCell<Display>, endpoint: &str) -> Result<()> {
+async fn watch_book(display: &RefCell<Display>, endpoint: &str, store: &Store) -> Result<()> {
+    let mut pending = None;
     let mut indicator = BookImbalanceIndicator::new(TimeFrame::M1);
     loop {
-        if let Err(err) = book_session(endpoint, BOOK_SNAPSHOT_URL, display, &mut indicator).await {
+        if let Err(err) = book_session(
+            endpoint,
+            BOOK_SNAPSHOT_URL,
+            display,
+            &mut indicator,
+            store,
+            &mut pending,
+        )
+        .await
+        {
             let mut line = display.borrow_mut();
             line.update_rsi(None, false);
             line.imbalance = format!("offline: {err}");
@@ -228,11 +258,20 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         };
         let display = RefCell::new(Display::default());
+        let store = Store::open(":memory:").await?;
+        let mut pending = None;
         let mut bars = BookImbalanceIndicator::new(TimeFrame::M5);
         let (received, session) = time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 exchange,
-                book_session(&endpoint, BOOK_SNAPSHOT_URL, &display, &mut bars)
+                book_session(
+                    &endpoint,
+                    BOOK_SNAPSHOT_URL,
+                    &display,
+                    &mut bars,
+                    &store,
+                    &mut pending
+                )
             )
         })
         .await?;
@@ -242,6 +281,14 @@ mod tests {
     }
 
     async fn replay(messages: &[&str]) -> Result<(Display, BookImbalanceIndicator, anyhow::Error)> {
+        let store = Store::open(":memory:").await?;
+        replay_with_store(messages, &store).await
+    }
+
+    async fn replay_with_store(
+        messages: &[&str],
+        store: &Store,
+    ) -> Result<(Display, BookImbalanceIndicator, anyhow::Error)> {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
 
@@ -282,11 +329,19 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         };
         let display = RefCell::new(Display::default());
+        let mut pending = None;
         let mut bars = BookImbalanceIndicator::new(TimeFrame::M5);
         let (sent, session) = time::timeout(Duration::from_secs(5), async {
             tokio::join!(
                 exchange,
-                book_session(&endpoint, &snapshot_url, &display, &mut bars)
+                book_session(
+                    &endpoint,
+                    &snapshot_url,
+                    &display,
+                    &mut bars,
+                    store,
+                    &mut pending
+                )
             )
         })
         .await?;
@@ -297,18 +352,73 @@ mod tests {
     #[tokio::test]
     async fn test_book_session_stale_then_overlap_then_same_second_delta_then_bar_close()
     -> Result<()> {
-        let (display, bars, error) = replay(&[
-            r#"{"U":8,"u":9,"pu":7,"E":0,"b":[["97","99"]],"a":[]}"#,
-            r#"{"U":10,"u":10,"pu":9,"E":0,"b":[],"a":[]}"#,
-            r#"{"U":11,"u":11,"pu":10,"E":100,"b":[["99","5"]],"a":[]}"#,
-            r#"{"U":12,"u":12,"pu":11,"E":1000,"b":[],"a":[]}"#,
-            r#"{"U":13,"u":13,"pu":12,"E":300000,"b":[],"a":[]}"#,
-        ])
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("oscillators.sqlite");
+        let store = Store::open(&path).await?;
+        let (display, bars, error) = replay_with_store(
+            &[
+                r#"{"U":8,"u":9,"pu":7,"E":0,"b":[["97","99"]],"a":[]}"#,
+                r#"{"U":10,"u":10,"pu":9,"E":0,"b":[],"a":[]}"#,
+                r#"{"U":11,"u":11,"pu":10,"E":100,"b":[["99","5"]],"a":[]}"#,
+                r#"{"U":12,"u":12,"pu":11,"E":1000,"b":[],"a":[]}"#,
+                r#"{"U":13,"u":13,"pu":12,"E":300000,"b":[],"a":[]}"#,
+            ],
+            &store,
+        )
         .await?;
         assert!(error.to_string().contains("closed book stream"));
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+        let db = sqlx::SqlitePool::connect_with(options).await?;
+        type StoredRow = (String, String, String, i64, i64, Option<f64>, Option<f64>);
+        let rows: Vec<StoredRow> =
+            sqlx::query_as("SELECT exchange, symbol, indicator, frame_seconds, end_second, mean, rsi FROM oscillator_samples")
+                .fetch_all(&db).await?;
+        assert_eq!(
+            rows,
+            vec![(
+                "binance".into(),
+                "BTCUSDT".into(),
+                "book_imbalance".into(),
+                300,
+                300,
+                Some(0.25),
+                None
+            )]
+        );
         assert_eq!(bars.reading().mean, Some(0.25));
         assert_eq!(display.imbalance, "live +0.5000 (±3.0000%)  5m +0.2500");
         assert_eq!(display.confirm, "warming up");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_flush_closed_sample_failed_write_then_retry_existing_key() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("retry.sqlite");
+        let store = Store::open(&path).await?;
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(&path),
+        )
+        .await?;
+        sqlx::query("INSERT INTO oscillator_samples VALUES ('binance','BTCUSDT',60,'book_imbalance',60,NULL,NULL)").execute(&db).await?;
+        sqlx::query("CREATE TRIGGER reject_update BEFORE UPDATE ON oscillator_samples BEGIN SELECT RAISE(ABORT, 'write failed'); END").execute(&db).await?;
+        let mut pending = Some(ClosedOscilatorSample {
+            frame: TimeFrame::M1,
+            end_second: 60,
+            mean: Some(0.25),
+            rsi: calculus::oscillators::rsi::Rsi::new(75.0),
+        });
+        assert!(flush_closed_sample(&store, &mut pending).await.is_err());
+        assert!(pending.is_some());
+        sqlx::query("DROP TRIGGER reject_update")
+            .execute(&db)
+            .await?;
+        flush_closed_sample(&store, &mut pending).await?;
+        assert!(pending.is_none());
+        let rows: Vec<(f64, f64)> = sqlx::query_as("SELECT mean, rsi FROM oscillator_samples")
+            .fetch_all(&db)
+            .await?;
+        assert_eq!(rows, vec![(0.25, 75.0)]);
         Ok(())
     }
 
