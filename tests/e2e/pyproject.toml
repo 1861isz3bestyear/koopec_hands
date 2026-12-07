@@ -1,0 +1,6 @@
+[project]
+name = "koopec-hands-e2e"
+version = "0.1.0"
+description = "Process-level tests for the koopec-hands oscillator"
+requires-python = "==3.10.*"
+dependencies = []

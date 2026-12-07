@@ -1,0 +1,78 @@
+name: Debian oscillator checks
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Debian ${{ matrix.debian }} amd64 E2E
+    runs-on: ubuntu-24.04
+    container: debian:${{ matrix.debian }}-slim
+    env:
+      UV_PYTHON: '3.10'
+      UV_MANAGED_PYTHON: 'true'
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ['11', '12']
+    steps:
+      - name: Use archived Bullseye repositories
+        if: matrix.debian == '11'
+        run: |
+          # Use only the signed archive indexes in this disposable CI container.
+          cat > /tmp/bullseye.list <<'SOURCES'
+          deb http://archive.debian.org/debian bullseye main
+          deb http://archive.debian.org/debian-security bullseye-security main
+          SOURCES
+          cat > /etc/apt/apt.conf.d/99bullseye-archive <<'APT'
+          Dir::Etc::sourcelist "/tmp/bullseye.list";
+          Dir::Etc::sourceparts "-";
+          APT
+      - name: Install build and test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.7'
+          enable-cache: false
+      - name: Install Python for the tests
+        run: uv python install "$UV_PYTHON"
+      - name: Install pinned Rust toolchain
+        run: |
+          curl -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs
+          sh /tmp/rustup-init.sh -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Measure workspace coverage
+        if: matrix.debian == '12'
+        run: |
+          cargo install cargo-llvm-cov --version 0.9.2 --locked
+          cargo llvm-cov --locked --workspace --summary-only
+          cargo llvm-cov report --json --summary-only > /tmp/coverage.json
+          uv run --locked --project tests/e2e python - <<'PY'
+          import json
+          with open('/tmp/coverage.json') as report:
+              lines = json.load(report)['data'][0]['totals']['lines']
+          if lines['covered'] * 100 <= 95 * lines['count']:
+              raise SystemExit(f'Coverage must exceed 95%: {lines}')
+          PY
+      - run: cargo build --locked --release -p server-bot
+      - name: Exercise the release executable with the exchange offline
+        run: |
+          echo '127.0.0.1 fstream.binance.com fapi.binance.com' >> /etc/hosts
+          uv run --locked --project tests/e2e python tests/e2e/test_server_bot.py target/release/server-bot
