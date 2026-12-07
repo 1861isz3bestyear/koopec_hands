@@ -1,0 +1,20 @@
+[package]
+name = "storage"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sqlx = { version = "0.8", default-features = false, features = [
+	"runtime-tokio",
+	"sqlite",
+	"migrate",
+	"macros",
+]}
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true
+
