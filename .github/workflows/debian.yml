@@ -75,4 +75,4 @@ jobs:
       - name: Exercise the release executable with the exchange offline
         run: |
           echo '127.0.0.1 fstream.binance.com fapi.binance.com' >> /etc/hosts
-          uv run --locked --project tests/e2e python tests/e2e/test_server_bot.py target/release/server-bot
+          uv run --locked --project tests/e2e pytest -q tests/e2e

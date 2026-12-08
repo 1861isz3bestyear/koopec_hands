@@ -3,4 +3,10 @@ name = "koopec-hands-e2e"
 version = "0.1.0"
 description = "Process-level tests for the koopec-hands oscillator"
 requires-python = "==3.10.*"
-dependencies = []
+dependencies = [
+    "pytest>=9.2.0",
+]
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
