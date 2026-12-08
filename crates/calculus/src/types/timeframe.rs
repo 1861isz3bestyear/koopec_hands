@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeFrame {
@@ -28,6 +29,20 @@ impl fmt::Display for TimeFrame {
             Self::M15 => "15m",
             Self::H1 => "1h",
         })
+    }
+}
+
+impl std::str::FromStr for TimeFrame {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "1m" => Ok(Self::M1),
+            "5m" => Ok(Self::M5),
+            "15m" => Ok(Self::M15),
+            "1h" => Ok(Self::H1),
+            _ => Err("expected a timeframe of 1m, 5m, 15m, 1h"),
+        }
     }
 }
 
