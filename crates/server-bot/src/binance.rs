@@ -19,12 +19,12 @@ const BOOK_WS: &str = "wss://fstream.binance.com/public/ws";
 const BOOK_TOPIC: &str = "btcusdt@depth@100ms";
 const BOOK_SNAPSHOT_URL: &str = "https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=1000";
 
-pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
+pub async fn run(frame: TimeFrame) -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = format!("{BOOK_WS}/{BOOK_TOPIC}");
     let display = RefCell::new(Display::default());
     let store = storage::Store::open("oscillators.sqlite").await?;
     display.borrow().draw()?;
-    watch_book(&display, &endpoint, &store).await?;
+    watch_book(&display, &endpoint, &store, frame).await?;
     Ok(())
 }
 
@@ -186,9 +186,14 @@ async fn book_session(
     }
 }
 
-async fn watch_book(display: &RefCell<Display>, endpoint: &str, store: &Store) -> Result<()> {
+async fn watch_book(
+    display: &RefCell<Display>,
+    endpoint: &str,
+    store: &Store,
+    frame: TimeFrame,
+) -> Result<()> {
     let mut pending = None;
-    let mut indicator = BookImbalanceIndicator::new(TimeFrame::M1);
+    let mut indicator = BookImbalanceIndicator::new(frame);
     loop {
         if let Err(err) = book_session(
             endpoint,
