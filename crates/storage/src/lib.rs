@@ -54,3 +54,33 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+pub async fn latest_sample_end(
+    path: &Path,
+    exchange: &str,
+    symbol: &str,
+    indicator: &str,
+    frame_seconds: i64,
+) -> Result<Option<i64>, sqlx::Error> {
+    use sqlx::{Connection, SqliteConnection};
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .busy_timeout(Duration::from_secs(3));
+    let mut db = SqliteConnection::connect_with(&options).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='oscillator_samples')",
+    ).fetch_one(&mut db).await?;
+    if !exists {
+        return Ok(None);
+    }
+    sqlx::query_scalar("SELECT MAX(end_second) FROM oscillator_samples WHERE exchange=? AND symbol=? AND indicator=? AND frame_seconds=?")
+        .bind(exchange).bind(symbol).bind(indicator).bind(frame_seconds)
+        .fetch_one(&mut db).await
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=Koopec
+Wants=network-online.target
+After=network-online.after
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/state/koopec
+ExecStart=%h/.local/bin/koopec/run --timeframe 5m
+Restart=on-failure
+RestartSec=5s
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=default.target

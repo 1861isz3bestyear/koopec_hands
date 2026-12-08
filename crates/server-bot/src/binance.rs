@@ -372,23 +372,18 @@ mod tests {
         )
         .await?;
         assert!(error.to_string().contains("closed book stream"));
-        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
-        let db = sqlx::SqlitePool::connect_with(options).await?;
-        type StoredRow = (String, String, String, i64, i64, Option<f64>, Option<f64>);
-        let rows: Vec<StoredRow> =
-            sqlx::query_as("SELECT exchange, symbol, indicator, frame_seconds, end_second, mean, rsi FROM oscillator_samples")
-                .fetch_all(&db).await?;
+        let rows = storage::test_support::samples(&store).await?;
         assert_eq!(
             rows,
-            vec![(
-                "binance".into(),
-                "BTCUSDT".into(),
-                "book_imbalance".into(),
-                300,
-                300,
-                Some(0.25),
-                None
-            )]
+            vec![storage::test_support::StoredSample {
+                exchange: "binance".into(),
+                symbol: "BTCUSDT".into(),
+                indicator: "book_imbalance".into(),
+                frame_seconds: 300,
+                end_second: 300,
+                mean: Some(0.25),
+                rsi: None,
+            }]
         );
         assert_eq!(bars.reading().mean, Some(0.25));
         assert_eq!(display.imbalance, "live +0.5000 (±3.0000%)  5m +0.2500");
@@ -401,12 +396,18 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("retry.sqlite");
         let store = Store::open(&path).await?;
-        let db = sqlx::SqlitePool::connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new().filename(&path),
-        )
-        .await?;
-        sqlx::query("INSERT INTO oscillator_samples VALUES ('binance','BTCUSDT',60,'book_imbalance',60,NULL,NULL)").execute(&db).await?;
-        sqlx::query("CREATE TRIGGER reject_update BEFORE UPDATE ON oscillator_samples BEGIN SELECT RAISE(ABORT, 'write failed'); END").execute(&db).await?;
+        store
+            .save_samples(&storage::OscillatorSample {
+                exchange: "binance",
+                symbol: "BTCUSDT",
+                indicator: "book_imbalance",
+                frame_sqconds: 60,
+                end_second: 60,
+                mean: None,
+                rsi: None,
+            })
+            .await?;
+        storage::test_support::reject_sample_updates(&store).await?;
         let mut pending = Some(ClosedOscilatorSample {
             frame: TimeFrame::M1,
             end_second: 60,
@@ -415,15 +416,12 @@ mod tests {
         });
         assert!(flush_closed_sample(&store, &mut pending).await.is_err());
         assert!(pending.is_some());
-        sqlx::query("DROP TRIGGER reject_update")
-            .execute(&db)
-            .await?;
+        storage::test_support::allow_sample_updates(&store).await?;
         flush_closed_sample(&store, &mut pending).await?;
         assert!(pending.is_none());
-        let rows: Vec<(f64, f64)> = sqlx::query_as("SELECT mean, rsi FROM oscillator_samples")
-            .fetch_all(&db)
-            .await?;
-        assert_eq!(rows, vec![(0.25, 75.0)]);
+        let rows = storage::test_support::samples(&store).await?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].mean, rows[0].rsi), (Some(0.25), Some(75.0)));
         Ok(())
     }
 
