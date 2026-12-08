@@ -4,6 +4,9 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+deploy = { path = "../deploy/" }
+
 [dependencies]
 storage = { path = "../storage/" }
 calculus = { path = "../calculus/" }
@@ -24,5 +27,5 @@ rustix = { version = "1", features = ["termios"] }
 workspace = true
 
 [dev-dependencies]
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }
+storage = { path = "../storage", features = ["test-support"] }
 tempfile = "3.27.0"

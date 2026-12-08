@@ -4,6 +4,12 @@
 - After every modification in this repository, including documentation or configuration changes, run all checks before completing the work: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and the coverage check below.
 - Maintain Rust test coverage strictly above 95% of executable lines across the workspace. Run `cargo llvm-cov --workspace --summary-only` and report the actual result and any setup limitation. A result of exactly 95% does not meet the requirement. Do not exclude production code or lower the threshold merely to pass.
 
+## SQL ownership
+
+- Keep the implementation of `crates/storage` Rust-only. Its SQL migration files belong in `crates/storage/migrations/`.
+- In Rust, implement SQL operations only as methods on structs defined in `crates/storage`. This includes read-only queries and test helpers. Other crates and their tests call those methods. Only `crates/storage` may declare SQLx as a dependency, including a dev-dependency.
+- In Python, implement SQL operations only as methods on test helper classes under the repository's `tests/` directory. Test cases call those methods and assert the results.
+
 ## Test design
 
 Apply ISTQB test principles and techniques proportionately to the change; do not claim ISTQB certification or standards compliance merely because these practices are followed.

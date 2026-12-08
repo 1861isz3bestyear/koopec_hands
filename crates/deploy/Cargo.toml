@@ -1,0 +1,17 @@
+[package]
+name = "deploy"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow = "1"
+storage = { path = "../storage" }
+
+[lints]
+workspace = true
+
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
