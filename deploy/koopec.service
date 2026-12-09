@@ -11,7 +11,7 @@ WorkingDirectory=/var/lib/koopec
 ExecStart=/opt/koopec/current/koopec --timeframe 5m
 Restart=on-failure
 RestartSec=5s
-StandardOutput=null
+StandardOutput=journal
 StandardError=journal
 
 [Install]
