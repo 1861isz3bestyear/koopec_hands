@@ -1,0 +1,18 @@
+[Unit]
+Description=Koopec BTCUSDT order book oscillator
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=koopec
+WorkingDirectory=/var/lib/koopec
+ExecStart=/opt/koopec/current/koopec --timeframe 5m
+Restart=on-failure
+RestartSec=5s
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
