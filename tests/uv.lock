@@ -33,7 +33,7 @@ wheels = [
 ]
 
 [[package]]
-name = "koopec-hands-e2e"
+name = "koopec-hands-tests"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
