@@ -13,14 +13,22 @@ permissions:
 
 jobs:
   test:
-    name: Debian 12 amd64 E2E
+    name: Debian ${{ matrix.debian }} amd64 E2E
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ['11', '12']
     runs-on: ubuntu-24.04
-    container: debian:12-slim
+    container: debian:${{ matrix.debian }}-slim
     env:
       UV_PYTHON: '3.10'
       UV_MANAGED_PYTHON: 'true'
     timeout-minutes: 60
     steps:
+      - name: Use archived Debian 11 package repositories
+        if: matrix.debian == '11'
+        run: |
+          printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' 'deb http://archive.debian.org/debian-security bullseye-security main' > /etc/apt/sources.list
       - name: Install build and test dependencies
         run: |
           apt-get update
@@ -48,18 +56,25 @@ jobs:
           uv run --locked --project tests pytest -q tests/e2e
 
   installer:
-    name: Debian 12 installer lifecycle with systemd
+    name: Debian ${{ matrix.debian }} installer lifecycle with systemd
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ['11', '12']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Build disposable Debian 12 systemd host
+      - name: Build disposable Debian ${{ matrix.debian }} systemd host
         run: |
-          docker build -t koopec-installer-test - <<'DOCKERFILE'
+          docker build --build-arg DEBIAN_VERSION=${{ matrix.debian }} -t koopec-installer-test - <<'DOCKERFILE'
+          ARG DEBIAN_VERSION=12
           FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
-          FROM debian:12-slim
+          FROM debian:${DEBIAN_VERSION}-slim
+          ARG DEBIAN_VERSION
+          RUN if [ "$DEBIAN_VERSION" = 11 ]; then printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' 'deb http://archive.debian.org/debian-security bullseye-security main' > /etc/apt/sources.list; fi
           RUN apt-get update && apt-get install -y --no-install-recommends systemd-sysv ca-certificates build-essential curl git sudo
           RUN curl -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs && sh /tmp/rustup-init.sh -y --default-toolchain none
           COPY --from=uv /uv /usr/local/bin/uv

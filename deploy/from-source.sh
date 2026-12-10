@@ -3,8 +3,8 @@
 set -euo pipefail
 
 source /etc/os-release
-[[ $ID == debian && $VERSION_ID == 12 && $(cat /proc/1/comm) == systemd ]] ||
-    { echo "Deployment requires Debian 12 running systemd" >&2; exit 1; }
+[[ $ID == debian && ( $VERSION_ID == 11 || $VERSION_ID == 12 ) && $(cat /proc/1/comm) == systemd ]] ||
+    { echo "Deployment requires Debian 11 or 12 running systemd" >&2; exit 1; }
 
 exec 9>.git/koopec-deploy.lock
 flock -x 9
