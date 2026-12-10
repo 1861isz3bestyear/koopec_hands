@@ -1,27 +1,42 @@
 # Deploy Koopec to the VPS
 
-After a push to master passes the Debian oscillator checks, GitHub Actions builds
-the tested commit for Debian 12 amd64 and installs it as `koopec.service`.
-The VPS needs SSH on port 22, Bash, tar, flock, sudo, and systemd. The build runs
-on GitHub, so the VPS needs neither a Rust installation nor a repository checkout.
+Deployment is manual. After the one-time setup, run this command on the VPS:
+
+```bash
+cd ~/koopec_hands && bash deploy/from-source.sh
+```
+
+The script fast-forwards the checkout from GitHub with `git pull --ff-only origin master`,
+builds the pulled revision locally, and uses sudo to activate `koopec.service`.
+The current service keeps running during compilation. The installer checks the
+new process and restores the previous release if activation fails. GitHub Actions
+exercises this path on a disposable Debian 12 systemd host.
 
 ## One-time setup
 
-1. Generate a dedicated SSH key pair. Install the public key in the deployment
-   account's `~/.ssh/authorized_keys` on the VPS.
-2. Configure that account to run the installer as root through noninteractive
-   sudo. The workflow runs `sudo -n bash ./activate.sh install ...` in its upload
-   directory. Privilege to execute this uploaded script is root-equivalent.
-3. In repository Settings → Environments, create `production` and restrict
-   deployment branches to `master`. Set environment variables `VPS_HOST`
-   (hostname or IPv4 address) and `VPS_USER` (SSH account).
-4. Add environment secrets `VPS_SSH_KEY` (the complete private key, usable in
-   batch mode) and `VPS_KNOWN_HOSTS` (the SSH known_hosts line for that exact
-   host). Obtain the host public key from the VPS console or verify its fingerprint
-   there before saving the entry.
-5. Merge the workflow into the default branch, master. The passing push workflow
-   for that commit triggers the first deployment. Subsequent merges deploy
-   automatically. To retry a failed deployment, re-run the failed deployment job.
+1. On a Debian 12 VPS booted with systemd, install the build and deployment tools:
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y build-essential ca-certificates curl git sudo util-linux
+   ```
+
+2. As the deployment account, install rustup and clone the repository. For a
+   private repository, configure read-only Git access from the VPS first (for
+   example, a GitHub deploy key and verified GitHub host key).
+
+   ```bash
+   curl -fsSLo /tmp/koopec-rustup.sh https://sh.rustup.rs
+   sh /tmp/koopec-rustup.sh -y --default-toolchain none
+   rm /tmp/koopec-rustup.sh
+   git clone --branch master git@github.com:1861isz3bestyear/koopec_hands.git ~/koopec_hands
+   ```
+
+   Keep this checkout clean and dedicated to deployment. Rustup reads the
+   repository's pinned toolchain. Allow enough space for a release build in
+   the deployment account's temporary directory. Each build removes its
+   temporary Cargo target directory on exit. The checkout, toolchain, Cargo
+   dependency cache, installed releases, and service state persist.
 
 ## Verify and roll back
 
@@ -43,4 +58,4 @@ trusted copy of this repository on the VPS, run:
 sudo bash deploy/activate.sh rollback FULL_PREVIOUS_REVISION
 ```
 
-A later successful master deployment selects its own revision again.
+The next manual deployment selects the pulled master revision.
