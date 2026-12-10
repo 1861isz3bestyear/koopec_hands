@@ -25,11 +25,14 @@ fi
 
 sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
 sudo apt-get "${apt_options[@]}" install -y --no-install-recommends \
-    build-essential ca-certificates curl git sudo util-linux
+    build-essential ca-certificates curl git sqlite3 sudo util-linux
 
 if [[ ! -x $HOME/.cargo/bin/rustup ]] && ! command -v rustup >/dev/null; then
     curl -fsSLo "$work/rustup-init.sh" https://sh.rustup.rs
     sh "$work/rustup-init.sh" -y --default-toolchain none
 fi
 
-bash deploy/from-source.sh
+# Bind the command to this dedicated checkout, including paths containing spaces.
+printf '#!/bin/bash\nset -e\ncd -- %q\nexec bash deploy/from-source.sh\n' "$(pwd -P)" > "$work/koopec-deploy"
+sudo install -D -m 0755 "$work/koopec-deploy" /usr/local/bin/koopec-deploy
+/usr/local/bin/koopec-deploy
