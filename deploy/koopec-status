@@ -7,6 +7,12 @@ case "$#:${1:-}" in
 esac
 
 show_status() {
+    # systemd removes this snapshot with RuntimeDirectory when the bot stops.
+    if [[ -f /run/koopec/status.json ]]; then
+        /opt/koopec/current/koopec --status
+        return
+    fi
+
     local state
     state=$(systemctl show koopec.service -p ActiveState --value) || return 1
     case "$state" in

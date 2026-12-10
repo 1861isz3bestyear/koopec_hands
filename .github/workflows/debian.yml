@@ -112,6 +112,6 @@ jobs:
             systemctl is-enabled --quiet koopec-feed-health.timer
             systemctl is-active --quiet koopec-feed-health.timer
             systemctl is-active --quiet koopec.service
-            runuser -u nobody -- koopec-status --once | grep -F "BTCUSDT"
+            runuser -u nobody -- env DBUS_SYSTEM_BUS_ADDRESS=unix:path=/missing-bus koopec-status --once | grep -F "BTCUSDT"
             test "$(readlink /opt/koopec/current)" = "releases/$1"
           ' bash "$GITHUB_SHA"
