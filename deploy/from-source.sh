@@ -33,3 +33,4 @@ sudo install -D -m 0644 deploy/feed-health.sh /usr/local/lib/koopec/feed-health.
 sudo install -m 0644 deploy/koopec-feed-health.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now koopec-feed-health.timer
+sudo install -m 0755 deploy/koopec-status /usr/local/bin/koopec-status

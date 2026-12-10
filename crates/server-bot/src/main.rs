@@ -4,12 +4,21 @@ pub mod bybit;
 mod display;
 mod persistence;
 pub mod safeguard;
+mod status;
 pub mod strategy;
 use calculus::types::TimeFrame;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    if args == ["--status"] {
+        println!(
+            "{}",
+            status::read_view(std::path::Path::new("/run/koopec/status.json"))?
+        );
+        return Ok(());
+    }
 
     let frame = match args.as_slice() {
         [] => TimeFrame::default(),

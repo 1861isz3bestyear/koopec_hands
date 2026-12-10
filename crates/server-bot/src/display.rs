@@ -4,6 +4,8 @@ use rust_decimal::Decimal;
 use std::io::{self, Write};
 
 pub(crate) struct Display {
+    pub(crate) snapshot: crate::status::Snapshot,
+    pub(crate) runtime_dir: Option<std::path::PathBuf>,
     pub(crate) price: String,
     pub(crate) imbalance: String,
     pub(crate) confirm: String,
@@ -12,6 +14,8 @@ pub(crate) struct Display {
 impl Default for Display {
     fn default() -> Self {
         Self {
+            snapshot: Default::default(),
+            runtime_dir: None,
             price: "--".into(),
             imbalance: "--".into(),
             confirm: "--".into(),
@@ -21,6 +25,11 @@ impl Default for Display {
 
 impl Display {
     pub(crate) fn draw(&self) -> io::Result<()> {
+        if let Some(dir) = &self.runtime_dir
+            && let Err(err) = self.snapshot.publish(dir)
+        {
+            eprintln!("Failed to publish Koopec status: {err}");
+        }
         let stdout = io::stdout().lock();
         #[cfg(unix)]
         let columns = rustix::termios::tcgetwinsize(&stdout)

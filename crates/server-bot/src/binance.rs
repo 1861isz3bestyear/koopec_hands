@@ -21,7 +21,10 @@ const BOOK_SNAPSHOT_URL: &str = "https://fapi.binance.com/fapi/v1/depth?symbol=B
 
 pub async fn run(frame: TimeFrame) -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = format!("{BOOK_WS}/{BOOK_TOPIC}");
-    let display = RefCell::new(Display::default());
+    let display = RefCell::new(Display {
+        runtime_dir: std::env::var_os("RUNTIME_DIRECTORY").map(Into::into),
+        ..Display::default()
+    });
     let store = storage::Store::open("oscillators.sqlite").await?;
     display.borrow().draw()?;
     watch_book(&display, &endpoint, &store, frame).await?;
@@ -176,6 +179,11 @@ async fn book_session(
             *pending = indicator
                 .observe(second, ratio.map(|(value, _)| value))
                 .map_err(|err| anyhow::anyhow!("book aggregation failed: {err:?}"))?;
+            display.borrow_mut().snapshot.update(
+                second,
+                ratio.map(|(v, _)| v.value()),
+                pending.as_ref(),
+            );
             flush_closed_sample(store, pending).await?;
             let reading = indicator.reading();
             let mut line = display.borrow_mut();
@@ -206,6 +214,7 @@ async fn watch_book(
         .await
         {
             let mut line = display.borrow_mut();
+            line.snapshot.disconnect();
             line.update_rsi(None, false);
             line.imbalance = format!("offline: {err}");
             line.draw()?;
