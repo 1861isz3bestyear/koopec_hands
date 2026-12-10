@@ -10,11 +10,11 @@ The script fast-forwards the checkout from GitHub with `git pull --ff-only origi
 builds the pulled revision locally, and uses sudo to activate `koopec.service`.
 The current service keeps running during compilation. The installer checks the
 new process and restores the previous release if activation fails. GitHub Actions
-exercises this path on a disposable Debian 12 systemd host.
+exercises this path on disposable Debian 11 and 12 systemd hosts.
 
 ## One-time setup
 
-1. On a Debian 12 VPS booted with systemd, install the build and deployment tools:
+1. On a Debian 11 or 12 VPS booted with systemd, install the build and deployment tools:
 
    ```bash
    sudo apt-get update
