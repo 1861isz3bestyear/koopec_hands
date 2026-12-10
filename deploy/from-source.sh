@@ -16,6 +16,11 @@ revision=$(git rev-parse HEAD)
     { echo "Local master contains unpublished commits" >&2; exit 1; }
 
 export PATH="$HOME/.cargo/bin:$PATH"
+# Select the pinned compiler explicitly so rustup skips workspace development tools.
+RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
+[[ -n $RUSTUP_TOOLCHAIN ]] || { echo "Missing pinned Rust channel" >&2; exit 1; }
+export RUSTUP_TOOLCHAIN
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 CARGO_TARGET_DIR=$(mktemp -d)
 export CARGO_TARGET_DIR
 trap 'rm -rf -- "$CARGO_TARGET_DIR"' EXIT
