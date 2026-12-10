@@ -20,6 +20,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)
 [[ -n $RUSTUP_TOOLCHAIN ]] || { echo "Missing pinned Rust channel" >&2; exit 1; }
 export RUSTUP_TOOLCHAIN
+export RUSTUP_IO_THREADS=1 CARGO_BUILD_JOBS=1
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 CARGO_TARGET_DIR=$(mktemp -d)
 export CARGO_TARGET_DIR
@@ -27,3 +28,8 @@ trap 'rm -rf -- "$CARGO_TARGET_DIR"' EXIT
 cargo build --locked --release -p server-bot
 sudo bash deploy/activate.sh install "$revision" \
     "$CARGO_TARGET_DIR/release/server-bot" deploy/koopec.service
+
+sudo install -D -m 0644 deploy/feed-health.sh /usr/local/lib/koopec/feed-health.sh
+sudo install -m 0644 deploy/koopec-feed-health.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now koopec-feed-health.timer

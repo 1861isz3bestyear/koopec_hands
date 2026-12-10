@@ -3,11 +3,11 @@
 Deployment is manual. After the one-time setup, run this command on the VPS:
 
 ```bash
-cd ~/koopec_hands && bash deploy/from-source.sh
+koopec-deploy
 ```
 
 The script fast-forwards the checkout from GitHub with `git pull --ff-only origin master`,
-builds the pulled revision locally, and uses sudo to activate `koopec.service`.
+builds the pulled revision locally with one Cargo job, and uses sudo to activate `koopec.service`.
 The current service keeps running during compilation. The installer checks the
 new process and restores the previous release if activation fails. GitHub Actions
 exercises this path on disposable Debian 11 and 12 systemd hosts.
@@ -15,15 +15,23 @@ exercises this path on disposable Debian 11 and 12 systemd hosts.
 ## One-time setup
 
 On a Debian 11 or 12 VPS running systemd, sign in as the deployment account.
-The account needs Git, read access to the repository, and sudo access. For SSH,
-configure the GitHub key and verify the host fingerprint on first connection.
+Use the public HTTPS remote with Git and run setup as the deployment account with sudo access.
 
 ```bash
-git clone --branch master git@github.com:1861isz3bestyear/koopec_hands.git ~/koopec_hands && bash ~/koopec_hands/deploy/bootstrap.sh
+git clone --branch master https://github.com/1861isz3bestyear/koopec_hands.git ~/koopec_hands && bash ~/koopec_hands/deploy/bootstrap.sh
 ```
 
-For an existing clean, dedicated master checkout, run
-`cd ~/koopec_hands && git pull --ff-only origin master && bash deploy/bootstrap.sh`.
+For an existing clean, dedicated master checkout, switch to HTTPS and run setup once:
+
+```bash
+cd ~/koopec_hands &&
+git remote set-url origin https://github.com/1861isz3bestyear/koopec_hands.git &&
+git pull --ff-only origin master &&
+bash deploy/bootstrap.sh
+```
+
+Setup installs `/usr/local/bin/koopec-deploy` for this checkout. Run it from
+any directory as the deployment account after merging a release.
 
 Setup installs build dependencies, installs rustup if needed, and starts the
 normal deployment. On Debian 11 it uses the signed Bullseye archive for its apt
@@ -51,3 +59,14 @@ sudo bash deploy/activate.sh rollback FULL_PREVIOUS_REVISION
 ```
 
 The next manual deployment selects the pulled master revision.
+
+## Automated feed checks
+
+Each successful deployment installs the monitor and enables its systemd timer.
+
+The first check runs after ten minutes, then every five minutes. It fails if
+the bot is inactive, the database cannot be read, or the latest closed Binance
+BTCUSDT five-minute book imbalance bar is missing, future-dated, or over ten
+minutes old. Each result goes to the journal. Run a check immediately with
+`sudo systemctl start koopec-feed-health.service`. Read results with
+`sudo journalctl -u koopec-feed-health.service -n 20 --no-pager`.

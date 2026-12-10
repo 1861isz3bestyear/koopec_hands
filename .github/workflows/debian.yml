@@ -75,7 +75,7 @@ jobs:
           FROM debian:${DEBIAN_VERSION}-slim
           ARG DEBIAN_VERSION
           RUN if [ "$DEBIAN_VERSION" = 11 ]; then printf '%s\n' 'deb http://archive.debian.org/debian bullseye main' 'deb http://archive.debian.org/debian-security bullseye-security main' > /etc/apt/sources.list; fi
-          RUN apt-get update && apt-get install -y --no-install-recommends systemd-sysv ca-certificates build-essential curl git sudo
+          RUN apt-get update && apt-get install -y --no-install-recommends systemd-sysv sqlite3 ca-certificates build-essential curl git sudo
           RUN curl -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs && sh /tmp/rustup-init.sh -y --default-toolchain none
           COPY --from=uv /uv /usr/local/bin/uv
           RUN uv python install 3.10
@@ -109,6 +109,8 @@ jobs:
             test -z "$(ls -A "$TMPDIR")"
             bash deploy/from-source.sh
             test -z "$(ls -A "$TMPDIR")"
+            systemctl is-enabled --quiet koopec-feed-health.timer
+            systemctl is-active --quiet koopec-feed-health.timer
             systemctl is-active --quiet koopec.service
             test "$(readlink /opt/koopec/current)" = "releases/$1"
           ' bash "$GITHUB_SHA"

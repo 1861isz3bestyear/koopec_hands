@@ -1,0 +1,6 @@
+[Unit]
+Description=Check the latest Koopec BTCUSDT bar
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/lib/koopec/feed-health.sh
