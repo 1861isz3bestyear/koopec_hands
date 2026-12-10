@@ -1,7 +1,7 @@
 # Deploy Koopec to the VPS
 
 After a push to master passes the Debian oscillator checks, GitHub Actions builds
-the tested commit for Debian 11 amd64 and installs it as `koopec.service`.
+the tested commit for Debian 12 amd64 and installs it as `koopec.service`.
 The VPS needs SSH on port 22, Bash, tar, flock, sudo, and systemd. The build runs
 on GitHub, so the VPS needs neither a Rust installation nor a repository checkout.
 
