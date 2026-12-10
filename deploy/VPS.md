@@ -14,29 +14,21 @@ exercises this path on disposable Debian 11 and 12 systemd hosts.
 
 ## One-time setup
 
-1. On a Debian 11 or 12 VPS booted with systemd, install the build and deployment tools:
+On a Debian 11 or 12 VPS running systemd, sign in as the deployment account.
+The account needs Git, read access to the repository, and sudo access. For SSH,
+configure the GitHub key and verify the host fingerprint on first connection.
 
-   ```bash
-   sudo apt-get update
-   sudo apt-get install -y build-essential ca-certificates curl git sudo util-linux
-   ```
+```bash
+git clone --branch master git@github.com:1861isz3bestyear/koopec_hands.git ~/koopec_hands && bash ~/koopec_hands/deploy/bootstrap.sh
+```
 
-2. As the deployment account, install rustup and clone the repository. For a
-   private repository, configure read-only Git access from the VPS first (for
-   example, a GitHub deploy key and verified GitHub host key).
+For an existing clean, dedicated master checkout, run
+`cd ~/koopec_hands && git pull --ff-only origin master && bash deploy/bootstrap.sh`.
 
-   ```bash
-   curl -fsSLo /tmp/koopec-rustup.sh https://sh.rustup.rs
-   sh /tmp/koopec-rustup.sh -y --default-toolchain none
-   rm /tmp/koopec-rustup.sh
-   git clone --branch master git@github.com:1861isz3bestyear/koopec_hands.git ~/koopec_hands
-   ```
-
-   Keep this checkout clean and dedicated to deployment. Rustup reads the
-   repository's pinned toolchain. Allow enough space for a release build in
-   the deployment account's temporary directory. Each build removes its
-   temporary Cargo target directory on exit. The checkout, toolchain, Cargo
-   dependency cache, installed releases, and service state persist.
+Setup installs build dependencies, installs rustup if needed, and starts the
+normal deployment. On Debian 11 it uses the signed Bullseye archive for its apt
+commands. Debian 12 uses the VPS's configured repositories. Allow space for the
+release build in the deployment account's temporary directory.
 
 ## Verify and roll back
 
