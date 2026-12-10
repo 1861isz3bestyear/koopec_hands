@@ -6,6 +6,9 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
+RuntimeDirectory=koopec
+RuntimeDirectoryMode=0755
+UMask=0022
 StateDirectory=koopec
 WorkingDirectory=/var/lib/koopec
 ExecStart=/opt/koopec/current/koopec --timeframe 5m

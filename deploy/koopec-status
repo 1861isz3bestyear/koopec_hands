@@ -1,0 +1,34 @@
+#!/bin/bash
+set -eu
+
+case "$#:${1:-}" in
+    0:|1:--once) ;;
+    *) echo "Usage: koopec-status [--once]" >&2; exit 2 ;;
+esac
+
+show_status() {
+    # systemd removes this snapshot with RuntimeDirectory when the bot stops.
+    if [[ -f /run/koopec/status.json ]]; then
+        /opt/koopec/current/koopec --status
+        return
+    fi
+
+    local state
+    state=$(systemctl show koopec.service -p ActiveState --value) || return 1
+    case "$state" in
+        active) /opt/koopec/current/koopec --status ;;
+        inactive) echo "Koopec is stopped" ;;
+        *) echo "Koopec service: $state" ;;
+    esac
+}
+
+if [[ ${1:-} == --once || ! -t 1 ]]; then
+    show_status
+else
+    while true; do
+        printf '\033[H\033[2J'
+        show_status || echo "Unable to read Koopec status"
+        printf '\nCtrl+C to exit\n'
+        sleep 1
+    done
+fi

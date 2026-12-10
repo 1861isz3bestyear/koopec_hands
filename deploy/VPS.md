@@ -70,3 +70,8 @@ BTCUSDT five-minute book imbalance bar is missing, future-dated, or over ten
 minutes old. Each result goes to the journal. Run a check immediately with
 `sudo systemctl start koopec-feed-health.service`. Read results with
 `sudo journalctl -u koopec-feed-health.service -n 20 --no-pager`.
+
+Run `koopec-status` over SSH for live imbalance, the latest closed five-minute
+mean and its RSI. Press Ctrl+C to leave the viewer. Use `koopec-status --once`
+for one reading. Feed status becomes stale after ten seconds without a fresh
+market update. Both commands run as your normal user.
