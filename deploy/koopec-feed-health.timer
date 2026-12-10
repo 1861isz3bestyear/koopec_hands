@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Koopec feed freshness every five minutes
+
+[Timer]
+OnActiveSec=10min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

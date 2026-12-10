@@ -51,3 +51,22 @@ sudo bash deploy/activate.sh rollback FULL_PREVIOUS_REVISION
 ```
 
 The next manual deployment selects the pulled master revision.
+
+## Enable automated feed checks
+
+From the checkout on the VPS, install the monitor once:
+
+```bash
+sudo apt-get install -y sqlite3
+sudo install -D -m 0644 deploy/feed-health.sh /usr/local/lib/koopec/feed-health.sh
+sudo install -m 0644 deploy/koopec-feed-health.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now koopec-feed-health.timer
+```
+
+The first check runs after ten minutes, then every five minutes. It fails if
+the bot is inactive, the database cannot be read, or the latest closed Binance
+BTCUSDT five-minute book imbalance bar is missing, future-dated, or over ten
+minutes old. Each result goes to the journal. Run a check immediately with
+`sudo systemctl start koopec-feed-health.service`. Read results with
+`sudo journalctl -u koopec-feed-health.service -n 20 --no-pager`.
